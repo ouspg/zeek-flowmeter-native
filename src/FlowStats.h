@@ -37,7 +37,8 @@ struct Dir {
     uint64_t psh = 0, urg = 0, fin = 0, syn = 0, rst = 0, ack = 0, cwr = 0, ece = 0;
     uint64_t skipped = 0, skip_badsum = 0, truncated = 0;  // packets Zeek did not analyze (still counted above)
     uint64_t data_pkts = 0;      // packets with L4 payload > 0
-    uint32_t min_seg = 0;        // min TCP header length seen
+    uint32_t min_seg = 0;        // min TCP header length seen (see min_header_* settings)
+    bool have_min_seg = false;
     bool have_win = false;
     uint32_t init_win = 0;       // window of the first packet in this direction
     // Bulk transfer (CIC rules): >= 4 payload packets, each within 1 s of the

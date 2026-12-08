@@ -16,9 +16,9 @@ CICFlowMeter's feature set is the input of many intrusion detection datasets,
 but the CICFlowMeter lines are unmaintained, drop or misread some traffic
 (IPv6, ICMP, tunnels, one-packet flows, depending on the version), and keep
 every packet of a flow in memory. [zeek-flowmeter](https://github.com/zeek-flowmeter/zeek-flowmeter)
-computes the same features in Zeek's script language and keeps Zeek's flows,
-but is several times slower than Zeek itself; its authors suggest moving the
-computation into a compiled plugin. This is that plugin.
+computes the same features in Zeek's script language and keeps Zeek's flows;
+its authors suggested moving the computation into a compiled plugin. This is
+that plugin.
 
 ## Build and run
 
@@ -46,8 +46,8 @@ Or as a container: the `Dockerfile` builds the plugin on the Zeek project's
 image, pinned by digest, with no other plugins or packages.
 
 ```
-podman build -t flowmeter:0.1.0 .        # or docker build
-podman run -i --rm -v "$PWD":/o:z flowmeter:0.1.0 -r - Flow::Meter < trace.pcap
+podman build -t flowmeter:0.2.0 .        # or docker build
+podman run -i --rm -v "$PWD":/o:z flowmeter:0.2.0 -r - Flow::Meter < trace.pcap
 ```
 
 ## Output
@@ -65,8 +65,15 @@ Where flow extractors differ, the choice is stated here, and the settings below
 change it only where several definitions are defensible.
 
 - **Lengths** are from the IP layer: a packet's length is its IP total length,
-  also when the capture kept fewer bytes. `*_header` is the transport header;
-  `*_payload` the transport payload from the IP length, not from sequence numbers.
+  also when the capture kept fewer bytes. An IPv4 length of 0, as a capture on a
+  host with segmentation offload shows its large segments, is replaced by the
+  captured length, as Zeek does. `*_header` is the transport header, never more
+  than the IP payload; `*_payload` the transport payload from the IP length, not
+  from sequence numbers.
+- **Sides**: `orig` and `resp` are told apart by address and port, and for ICMP
+  by message type, which Zeek uses as an ICMP connection's ports. A host's
+  traffic with itself (two ports, or an echo request and its reply) thus has two
+  sides, as in `conn.log`.
 - **Packets Zeek did not analyze** (bad checksum, bad header) are counted in
   `*_skipped` and in every other statistic, so `conn.log`'s packets equal
   `*_pkts - *_skipped`. Packets captured shorter than their IP length are
@@ -93,22 +100,40 @@ All `&redef`, all recorded in `flowmeter_config.log`.
 |---|---|---|
 | `abs_gap` | F | gaps from out-of-order packets: signed (F) or absolute (T) |
 | `icmp_header_as_payload` | F | ICMP's 8 bytes: header (F) or payload (T) |
-| `icmp_echo_as_payload` | F | IPv4 echo request and reply only: the 8 bytes as payload |
 | `min_header_all_protocols` | F | minimum header size over TCP only (F) or every protocol with a header (T) |
+| `min_header_zero` | F | 0-byte headers (no readable transport header) left out of the minimum (F) or counted (T) |
 | `time_microseconds` | F | IAT, active, idle and bulk times in seconds (F) or microseconds (T) |
 | `bulk_per_period_avg` | F | also write `*_bulk_pkts_avg` and `*_bulk_bytes_avg` per bulk period |
 | `bulk_min_packets` | 4 | payload packets in a row for a bulk transfer |
-| `profile` | "default" | "zeek-flowmeter" sets the above to zeek-flowmeter's definitions |
+| `profile` | "default" | "zeek-flowmeter" sets the above to zeek-flowmeter 1.1.0's definitions |
 
-With `FlowMeter::profile = "zeek-flowmeter"`, the values follow
-zeek-flowmeter's definitions, so the two can be compared column by column.
+The default is what each column is documented to mean (see Definitions). The
+`zeek-flowmeter` profile is for comparing the two: it sets the values to
+zeek-flowmeter 1.1.0's definitions, so that what differs in a comparison points
+at a fault in one of the two, not at a definition. Use the default for anything
+else.
+
+| Setting | `default` | `zeek-flowmeter` | Reason for the default |
+|---|---|---|---|
+| `abs_gap` | F | T | a gap is the time between two packets; a negative one shows input out of time order, which an absolute value hides |
+| `time_microseconds` | F | T | the unit of the log it is written to: Zeek writes intervals in seconds, as `duration` here and in `conn.log` |
+| `min_header_all_protocols` | F | T | the minimum tells something only where header sizes vary, in TCP; UDP and ICMP headers are always 8 bytes |
+| `min_header_zero` | F | T | a packet without a readable header has no header size, not one of 0 |
+| `bulk_min_packets` | 4 | 5 | the threshold of the bulk features' first definition (CICFlowMeter); any other is a variant |
+| `bulk_per_period_avg` | F | T | the totals and the number of periods are written always; the averages follow from them |
+
+The profile changes no column's meaning, only values. Columns zeek-flowmeter
+defines differently are left to the comparison: its `flow_duration` is first to
+last packet (`span` here); it counts FIN, SYN, RST, ACK, CWR and ECE per
+connection (the sum of `orig_*` and `resp_*` here); and its rates, subflow bytes
+and down/up ratio follow from the columns here.
 
 ## Compared with zeek-flowmeter
 
-On a 100 MB slice of a public backbone trace (MAWI), with the zeek-flowmeter
-profile, against zeek-flowmeter with two fixes (IPv6 extension headers, which it
-counts as payload, and its CWR and ECE columns, which it swaps; see
-[ppietikainen/zeek-flowmeter](https://github.com/ppietikainen/zeek-flowmeter), branch `fixes`):
+Before zeek-flowmeter 1.1.0, Flow::Meter 0.1.0 (080c7c3) with its profile for
+zeek-flowmeter 047f297 was compared, on a 100 MB slice of a public backbone
+trace (MAWI), against 047f297 with two fixes (IPv6 extension headers counted as
+payload, CWR and ECE columns swapped) that 1.1.0 includes:
 
 - packet, flag and length values equal on all but 3 of 381,644 connections
   without truncated packets or changed roles;
@@ -117,7 +142,9 @@ counts as payload, and its CWR and ECE columns, which it swaps; see
 - where they differed beyond that, zeek-flowmeter was wrong.
 
 Run time on the same slice, same machine: Zeek alone 32 s and 3.6 GB, Zeek
-with Flow::Meter 52 s and 4.3 GB, Zeek with zeek-flowmeter 208 s and 10.3 GB.
+with Flow::Meter 52 s and 4.3 GB, Zeek with zeek-flowmeter (047f297 and the two
+fixes) 208 s and 10.3 GB. zeek-flowmeter 1.1.0 is faster: its changelog reports
+the time it adds to Zeek going from 26 s to 16 s on a 1.8 million packet trace.
 
 ## Tests
 
@@ -125,16 +152,17 @@ with Flow::Meter 52 s and 4.3 GB, Zeek with zeek-flowmeter 208 s and 10.3 GB.
 plugin and checks each flow against `conn.log` and against known values:
 packet and byte counts, start times, payload behind IPv6 extension headers,
 role flips, bad checksums, truncated packets, protocols other than TCP and
-UDP, the settings, and an ECN handshake. The traces are small synthetic
+UDP, the settings and the profile, an ECN handshake, a host's ICMP, TCP and UDP
+traffic with itself, and segments with an IP length of 0. The traces are small synthetic
 captures with documentation addresses; the scripts that made them are next
 to them.
 
 ## Status
 
-Version 0.1.0. Written with an AI coding assistant (Claude, through Claude
-Code), against the test traces and the comparison above. It is used as a
-reference extractor in work on auditing flow datasets (flowlint, paper in
-preparation).
+Version 0.2.0 (`CHANGES.md`). Written with an AI coding assistant (Claude,
+through Claude Code), against the test traces and the comparison above. It is
+used as a reference extractor in work on auditing flow datasets (flowlint,
+paper under review).
 Whether its features serve detection research has not been tested. It is
 published for whoever wants to take it further.
 

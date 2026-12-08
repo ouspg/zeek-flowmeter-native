@@ -110,7 +110,7 @@ check(abs(tq["fm.orig_bulk_pkts_avg"] - 9 / 2) < 1e-9 and abs(tq["fm.orig_bulk_b
 e, ez = kd[("icmp", "10.4.3.1")], kz[("icmp", "10.4.3.1")]
 x, xz = kd[("icmp", "10.4.4.2")], kz[("icmp", "10.4.4.2")]
 check((e["fm.orig_header"], e["fm.orig_payload"]) == (8, 4), "icmp echo default must be header")
-check((ez["fm.orig_header"], ez["fm.orig_payload"]) == (0, 12), "profile: echo 8 bytes must be payload")
+check((ez["fm.orig_header"], ez["fm.orig_payload"]) == (8, 4), "profile: echo 8 bytes must be header (zeek-flowmeter 1.1.0)")
 check((kd[("icmp", "10.4.5.1")]["fm.orig_bulk_periods"], kd[("icmp", "10.4.5.1")]["fm.orig_bulk_pkts"]) == (1, 6), "bulk applies to ICMP echo trains too")
 oc, of = run("other.pcap")
 ocm = {r["uid"]: r for r in oc}
@@ -119,6 +119,24 @@ check((sctp["fm.orig_bulk_periods"], sctp["fm.orig_bulk_pkts"]) == (1, 5), "bulk
 en = kd[("tcp", "10.4.6.1")]
 check((en["fm.orig_cwr"], en["fm.resp_cwr"], en["fm.orig_ece"], en["fm.resp_ece"]) == (1, 0, 1, 1), f"ECN handshake flags: {[en['fm.'+k] for k in ('orig_cwr','resp_cwr','orig_ece','resp_ece')]}")
 check((xz["fm.orig_header"], xz["fm.orig_payload"]) == (8, 4), "profile: unreachable must stay header")
+
+# selfzero.pcap: ICMP between a host and itself; TCP segments with IP length 0
+sc, sf = run("selfzero.pcap")
+scm = {r["uid"]: r for r in sc}
+for r in sf:
+    k = scm[r["uid"]]
+    if k["proto"] == "icmp":
+        # Zeek tells the sides apart by message type; so must the plugin
+        check((r["fm.orig_pkts"], r["fm.resp_pkts"]) == (k["orig_pkts"], k["resp_pkts"]),
+              f"self ICMP {k['id.orig_h']}: {r['fm.orig_pkts']}/{r['fm.resp_pkts']} vs conn.log {k['orig_pkts']}/{k['resp_pkts']}")
+        check(r["fm.orig_payload"] == k["orig_bytes"] and r["fm.resp_payload"] == k["resp_bytes"], f"self ICMP {k['id.orig_h']} payload")
+    else:
+        # the two IP-length-0 segments: length from the capture, so payload equals conn.log's
+        # sequence-number bytes; conn.log's ip_bytes counts them as 0
+        check((r["fm.orig_pkts"], r["fm.resp_pkts"]) == (k["orig_pkts"], k["resp_pkts"]), f"len 0: pkts {r['fm.orig_pkts']}/{r['fm.resp_pkts']}")
+        check(r["fm.orig_payload"] == k["orig_bytes"] == 6000, f"len 0: payload {r['fm.orig_payload']}")
+        check(r["fm.orig_bytes"] == k["orig_ip_bytes"] + 2 * 3040, f"len 0: bytes {r['fm.orig_bytes']}")
+        check(r["fm.orig_psh"] == 2, f"len 0: PSH {r['fm.orig_psh']}")
 
 print("FAILED" if fails else "ok", fails)
 sys.exit(1 if fails else 0)

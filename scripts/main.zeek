@@ -23,23 +23,24 @@ export {
 	const abs_gap = F &redef;
 	## ICMP's 8 header bytes: header (F) or payload (T).
 	const icmp_header_as_payload = F &redef;
-	## IPv4 echo request/reply only: the 8 bytes count as payload (T), other ICMP stays header.
-	const icmp_echo_as_payload = F &redef;
 	## Minimum header size: TCP only (F) or over every protocol that has a header (T).
 	const min_header_all_protocols = F &redef;
+	## Minimum header size: 0-byte headers (no readable transport header) ignored (F) or counted (T).
+	const min_header_zero = F &redef;
 	## IAT, active, idle and bulk times: seconds (F) or microseconds (T). Durations stay seconds.
 	const time_microseconds = F &redef;
 	## Also write *_bulk_pkts_avg and *_bulk_bytes_avg (per bulk period). The totals and
 	## *_bulk_periods are always written; no column changes meaning with a setting.
 	const bulk_per_period_avg = F &redef;
-	## "default" or "zeek-flowmeter" (also sets bulk_min_packets to 5).
+	## "default" or "zeek-flowmeter" (zeek-flowmeter 1.1.0's definitions, for comparing
+	## the two; also sets bulk_min_packets to 5).
 	const profile = "default" &redef;
 
 	type Settings: record {
 		abs_gap: bool;
 		icmp_header_as_payload: bool;
-		icmp_echo_as_payload: bool;
 		min_header_all_protocols: bool;
+		min_header_zero: bool;
 		time_microseconds: bool;
 		bulk_per_period_avg: bool;
 		bulk_min_packets: count;
@@ -189,8 +190,8 @@ event zeek_init() &priority=10
 	local z = profile == "zeek-flowmeter";
 	settings = Settings($abs_gap = abs_gap || z,
 	                    $icmp_header_as_payload = icmp_header_as_payload,
-	                    $icmp_echo_as_payload = icmp_echo_as_payload || z,
 	                    $min_header_all_protocols = min_header_all_protocols || z,
+	                    $min_header_zero = min_header_zero || z,
 	                    $time_microseconds = time_microseconds || z,
 	                    $bulk_per_period_avg = bulk_per_period_avg || z,
 	                    $bulk_min_packets = z ? 5 : bulk_min_packets);
@@ -214,8 +215,8 @@ event zeek_init() &priority=-5
 		["profile"] = profile,
 		["abs_gap"] = fmt("%s", settings$abs_gap),
 		["icmp_header_as_payload"] = fmt("%s", settings$icmp_header_as_payload),
-		["icmp_echo_as_payload"] = fmt("%s", settings$icmp_echo_as_payload),
 		["min_header_all_protocols"] = fmt("%s", settings$min_header_all_protocols),
+		["min_header_zero"] = fmt("%s", settings$min_header_zero),
 		["time_microseconds"] = fmt("%s", settings$time_microseconds),
 		["bulk_per_period_avg"] = fmt("%s", settings$bulk_per_period_avg),
 		["tcp_inactivity_timeout_s"] = fmt("%f", interval_to_double(tcp_inactivity_timeout)),

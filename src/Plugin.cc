@@ -28,7 +28,8 @@ static double bulk_gap = 1.0;          // seconds
 
 // Resolved knobs (script record FlowMeter::settings), loaded when the first connection starts.
 static struct {
-    bool abs_gap = false, icmp_header_as_payload = false, icmp_echo_as_payload = false, min_header_all_protocols = false;
+    bool abs_gap = false, icmp_header_as_payload = false, min_header_all_protocols = false;
+    bool min_header_zero = false;
     bool time_microseconds = false, bulk_per_period_avg = false;
     uint64_t bulk_min_packets = 4;
     bool loaded = false;
@@ -44,11 +45,25 @@ public:
     // cap_ip: IP bytes present in the capture (UINT32_MAX if unknown).
     void Observe(int64_t t, const zeek::IP_Hdr* ip, uint32_t cap_ip, bool skipped = false, bool badsum = false) {
         uint32_t total = ip->TotalLen();
+        uint32_t hdr = ip->HdrLen();
+        uint32_t l4 = ip->PayloadLen();
+        // IPv4 length 0, as a capture on a host with segmentation offload shows large
+        // segments: the length is taken from the capture, as Zeek does.
+        if ( ip->IP4_Hdr() && total == 0 && cap_ip != UINT32_MAX && cap_ip >= hdr ) {
+            total = cap_ip;
+            l4 = cap_ip - hdr;
+        }
         uint8_t proto = ip->NextProto();
         uint16_t sport = 0;
-        bool ports = (proto == IPPROTO_TCP || proto == IPPROTO_UDP) && ip->PayloadLen() >= 4 && cap_ip >= ip->HdrLen() + 4;
+        bool ports = (proto == IPPROTO_TCP || proto == IPPROTO_UDP) && l4 >= 4 && cap_ip >= hdr + 4;
         if ( ports ) {
             sport = *reinterpret_cast<const uint16_t*>(ip->Payload());  // network order
+            has_ports = true;
+        }
+        else if ( (proto == IPPROTO_ICMP || proto == IPPROTO_ICMPV6) && l4 >= 1 && cap_ip >= hdr + 1 ) {
+            // ICMP endpoints are told apart by message type, which Zeek uses as the
+            // connection's ports: needed when a host exchanges ICMP with itself.
+            sport = htons(ip->Payload()[0]);
             has_ports = true;
         }
         int idx;
@@ -65,8 +80,6 @@ public:
         if ( skipped ) d.skipped++;
         if ( badsum ) d.skip_badsum++;
         if ( cap_ip < total ) d.truncated++;
-        uint32_t hdr = ip->HdrLen();
-        uint32_t l4 = ip->PayloadLen();
         uint32_t l4hdr = 0;
         uint8_t flags = 0;
         uint16_t win = 0;
@@ -81,14 +94,11 @@ public:
             l4hdr = 8;
         else if ( ip->NextProto() == IPPROTO_ICMP || ip->NextProto() == IPPROTO_ICMPV6 ) {
             l4hdr = cfg.icmp_header_as_payload ? 0 : 8;
-            // IPv4 echo request/reply: the 8 bytes count as payload (zeek-flowmeter profile)
-            if ( cfg.icmp_echo_as_payload && ip->NextProto() == IPPROTO_ICMP && l4 >= 1 && cap_ip >= hdr + 1 ) {
-                uint8_t type = ip->Payload()[0];
-                if ( type == 0 || type == 8 )
-                    l4hdr = 0;
-            }
         }
-        uint32_t payload = l4 > l4hdr ? l4 - l4hdr : 0;
+        // A header is never longer than the IP payload (malformed or cut-off packets).
+        if ( l4hdr > l4 )
+            l4hdr = l4;
+        uint32_t payload = l4 - l4hdr;
 
         if ( f.first < 0 ) {
             f.first = t;
@@ -151,8 +161,8 @@ public:
         d.len.Add(total);
         d.pay.Add(payload);
         if ( payload > 0 ) d.data_pkts++;
-        if ( l4hdr && (ip->NextProto() == IPPROTO_TCP || cfg.min_header_all_protocols) )
-            if ( d.min_seg == 0 || l4hdr < d.min_seg ) d.min_seg = l4hdr;
+        if ( (l4hdr || cfg.min_header_zero) && (ip->NextProto() == IPPROTO_TCP || cfg.min_header_all_protocols) )
+            if ( ! d.have_min_seg || l4hdr < d.min_seg ) { d.have_min_seg = true; d.min_seg = l4hdr; }
         if ( l4hdr && ip->NextProto() == IPPROTO_TCP ) {
             if ( ! d.have_win ) { d.have_win = true; d.init_win = win; }
             if ( flags & TH_FIN ) d.fin++;
@@ -326,8 +336,8 @@ void Plugin::HookSetupAnalyzerTree(zeek::Connection* conn) {
             auto get = [&](const char* n) { int k = rv->GetType<zeek::RecordType>()->FieldOffset(n); return k >= 0 && rv->GetFieldAs<zeek::BoolVal>(k); };
             cfg.abs_gap = get("abs_gap");
             cfg.icmp_header_as_payload = get("icmp_header_as_payload");
-            cfg.icmp_echo_as_payload = get("icmp_echo_as_payload");
             cfg.min_header_all_protocols = get("min_header_all_protocols");
+            cfg.min_header_zero = get("min_header_zero");
             cfg.time_microseconds = get("time_microseconds");
             cfg.bulk_per_period_avg = get("bulk_per_period_avg");
             int k = rv->GetType<zeek::RecordType>()->FieldOffset("bulk_min_packets");

@@ -39,10 +39,14 @@ Columns are unchanged. Values change for the connections each fix describes.
 - Hardening, no change in output: unaligned header reads, capture bounds
   compared as integers, the plugin object defined in one translation unit.
 
-<!-- TODO before the tag: rerun the MAWI and CIC-IDS2017 comparisons with all of
-the above. Before the last six items, the default output on the 100 MB MAWI slice
-was identical to 0.1.0's. Malformed TCP offsets and truncated ESP/GRE/SCTP packets
-there would now change it. -->
+Checked on the 100 MB MAWI slice and on CIC-IDS2017 Monday (Zeek 9.0.2): the
+default output changes only in the truncated-packet counts of 8 MAWI connections
+over unknown IP transports; the `zeek-flowmeter` profile also changes the active
+periods of connections with packets out of time order (14 on MAWI, 509 on
+Monday). With the profile, packet, flag, length and bulk values equal
+zeek-flowmeter 1.1.0's on every connection without truncated packets or changed
+roles (377,336 on MAWI, 374,803 on Monday); timing values agree within 0.25 µs
+per packet on 99.4% or more.
 
 ## 0.1.0
 

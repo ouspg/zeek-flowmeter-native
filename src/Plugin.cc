@@ -285,13 +285,17 @@ public:
                    zeek::packet_analysis::SkipReason reason) override {
         if ( pkt.ip_hdr ) {
             // IP bytes in the capture, when the IP header points into the captured data
-            // (otherwise a buffer of Zeek's own, such as reassembled fragments). Compared as
+            // (otherwise a buffer of Zeek's own, such as tunnel decapsulation). Compared as
             // integers: ordering pointers into different buffers is unspecified in C++.
+            // A reassembled packet is whole (Zeek reassembles only fully captured fragments),
+            // and its header is in Zeek's own buffer while pkt.data is still the last
+            // fragment's frame and pkt.cap_len the reassembled length: the range test could
+            // then take a buffer that happens to lie just past the frame for captured data.
             uint32_t cap_ip = UINT32_MAX;
             auto start = reinterpret_cast<std::uintptr_t>(pkt.ip_hdr->IP4_Hdr() ? static_cast<const void*>(pkt.ip_hdr->IP4_Hdr())
                                                                                  : static_cast<const void*>(pkt.ip_hdr->IP6_Hdr()));
             auto data = reinterpret_cast<std::uintptr_t>(pkt.data);
-            if ( pkt.data && start >= data && start <= data + pkt.cap_len )
+            if ( ! pkt.ip_hdr->Reassembled() && pkt.data && start >= data && start <= data + pkt.cap_len )
                 cap_ip = data + pkt.cap_len - start;
             m.Observe(int64_t(pkt.ts.tv_sec) * 1000000 + pkt.ts.tv_usec, pkt.ip_hdr.get(), cap_ip, action == zeek::packet_analysis::PacketAction::Skip,
                       reason == zeek::packet_analysis::SkipReason::BadChecksum);

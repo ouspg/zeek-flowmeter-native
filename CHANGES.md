@@ -42,6 +42,11 @@ Columns are unchanged. Values change for the connections each fix describes.
   counted as bulk without any bulk period.
 - A redef that adds fields to `FlowMeter::Stats` no longer stops all output.
 - Unknown IP transports (ESP, SCTP, ...) now count truncated packets.
+- A packet reassembled from IP fragments is never counted as truncated. The
+  capture bounds were taken from the last fragment's frame and the reassembled
+  length, so a reassembled packet whose buffer happened to lie just past that
+  frame could be counted as truncated (seen once, on CIC-IDS2017 Thursday,
+  depending on memory layout), and in principle lose its ports or TCP header.
 - Hardening, no change in output: unaligned header reads, capture bounds
   compared as integers, the plugin object defined in one translation unit.
 

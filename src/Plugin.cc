@@ -2,7 +2,9 @@
 
 #include <netinet/in.h>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <netinet/tcp.h>
 
 #include "FlowStats.h"
@@ -18,6 +20,10 @@
 #include "zeek/Var.h"
 #include "zeek/packet_analysis/protocol/ip/SessionAdapter.h"
 
+namespace zeek::plugin::Flow_Meter {
+Plugin plugin;
+}
+
 using namespace zeek::plugin::Flow_Meter;
 
 static zeek::EventHandlerPtr flow_done;
@@ -29,7 +35,7 @@ static double bulk_gap = 1.0;          // seconds
 // Resolved knobs (script record FlowMeter::settings), loaded when the first connection starts.
 static struct {
     bool abs_gap = false, icmp_header_as_payload = false, min_header_all_protocols = false;
-    bool min_header_zero = false;
+    bool min_header_zero = false, tcp_header_from_offset = false;
     bool time_microseconds = false, bulk_per_period_avg = false;
     uint64_t bulk_min_packets = 4;
     bool loaded = false;
@@ -54,10 +60,13 @@ public:
             l4 = cap_ip - hdr;
         }
         uint8_t proto = ip->NextProto();
+        // Zeek gives a TCP, UDP or ICMP packet a connection only if its whole transport header
+        // was captured (IPBasedAnalyzer::CheckHeaderTrunc), so the tap always finds the ports;
+        // the length checks below are defensive.
         uint16_t sport = 0;
         bool ports = (proto == IPPROTO_TCP || proto == IPPROTO_UDP) && l4 >= 4 && cap_ip >= hdr + 4;
         if ( ports ) {
-            sport = *reinterpret_cast<const uint16_t*>(ip->Payload());  // network order
+            std::memcpy(&sport, ip->Payload(), sizeof sport);  // network order; memcpy, as the payload need not be aligned
             has_ports = true;
         }
         else if ( (proto == IPPROTO_ICMP || proto == IPPROTO_ICMPV6) && l4 >= 1 && cap_ip >= hdr + 1 ) {
@@ -83,12 +92,20 @@ public:
         uint32_t l4hdr = 0;
         uint8_t flags = 0;
         uint16_t win = 0;
+        bool tcp = false;   // a TCP header was read
 
         if ( ip->NextProto() == IPPROTO_TCP && l4 >= sizeof(tcphdr) && cap_ip >= hdr + sizeof(tcphdr) ) {
-            const auto* th = reinterpret_cast<const tcphdr*>(ip->Payload());
-            l4hdr = th->th_off * 4;
-            flags = th->th_flags;
-            win = ntohs(th->th_win);
+            tcphdr th;
+            std::memcpy(&th, ip->Payload(), sizeof th);
+            tcp = true;
+            l4hdr = th.th_off * 4;
+            // A data offset under 5 is a malformed header (Zeek skips the packet as a bad
+            // header): 20 bytes, the shortest TCP header, unless taken from the offset as
+            // zeek-flowmeter does. Flags and window are read either way.
+            if ( l4hdr < sizeof(tcphdr) && ! cfg.tcp_header_from_offset )
+                l4hdr = sizeof(tcphdr);
+            flags = th.th_flags;
+            win = ntohs(th.th_win);
         }
         else if ( ip->NextProto() == IPPROTO_UDP )
             l4hdr = 8;
@@ -112,11 +129,16 @@ public:
             f.flow_iat.Add(gap);
             if ( gap > subflow_gap * 1e6 )
                 f.subflows++;
+            // An active period's length is the sum of its gaps: last minus first packet when
+            // signed, the absolute gaps added up with abs_gap (as zeek-flowmeter).
             if ( gap > activity_timeout * 1e6 ) {
-                f.active.Add(double(f.last - f.active_start));
+                f.active.Add(f.active_len);
                 f.idle.Add(gap);
                 f.active_start = t;
+                f.active_len = 0;
             }
+            else
+                f.active_len += gap;
         }
         f.last = t;
         f.len.Add(total);
@@ -126,24 +148,29 @@ public:
             Dir& o = f.d[1 - idx];
             // The other side sending payload ends our candidate run.
             o.bulk_cnt_h = 0;
-            if ( d.bulk_cnt_h == 0 || t - d.bulk_last >= bulk_gap * 1e6 ) {
-                d.bulk_start = t;
+            // A backward step continues the run, as in CICFlowMeter and zeek-flowmeter; its gap
+            // counts signed, or absolute with abs_gap (as zeek-flowmeter), like every other gap.
+            int64_t bg = t - d.bulk_last;
+            double step = cfg.abs_gap ? double(std::llabs(bg)) : double(bg);
+            if ( d.bulk_cnt_h == 0 || bg >= bulk_gap * 1e6 ) {
                 d.bulk_cnt_h = 1;
                 d.bulk_size_h = payload;
+                d.bulk_dur_h = 0;
             }
             else {
                 d.bulk_cnt_h++;
                 d.bulk_size_h += payload;
+                d.bulk_dur_h += step;
                 if ( d.bulk_cnt_h == cfg.bulk_min_packets ) {
                     d.bulk_states++;
                     d.bulk_pkts += cfg.bulk_min_packets;
                     d.bulk_bytes += d.bulk_size_h;
-                    d.bulk_dur += double(t - d.bulk_start);
+                    d.bulk_dur += d.bulk_dur_h;
                 }
                 else if ( d.bulk_cnt_h > cfg.bulk_min_packets ) {
                     d.bulk_pkts++;
                     d.bulk_bytes += payload;
-                    d.bulk_dur += double(t - d.bulk_last);
+                    d.bulk_dur += step;
                 }
             }
             d.bulk_last = t;
@@ -163,7 +190,7 @@ public:
         if ( payload > 0 ) d.data_pkts++;
         if ( (l4hdr || cfg.min_header_zero) && (ip->NextProto() == IPPROTO_TCP || cfg.min_header_all_protocols) )
             if ( ! d.have_min_seg || l4hdr < d.min_seg ) { d.have_min_seg = true; d.min_seg = l4hdr; }
-        if ( l4hdr && ip->NextProto() == IPPROTO_TCP ) {
+        if ( tcp ) {
             if ( ! d.have_win ) { d.have_win = true; d.init_win = win; }
             if ( flags & TH_FIN ) d.fin++;
             if ( flags & TH_SYN ) d.syn++;
@@ -180,7 +207,7 @@ public:
         if ( ! flow_done || ! stats_type || f.first < 0 )
             return;
         if ( f.active_start >= 0 )
-            f.active.Add(double(f.last - f.active_start));
+            f.active.Add(f.active_len);
         auto r = zeek::make_intrusive<zeek::RecordVal>(stats_type);
         int i = 0;
         const int nf = stats_type->NumFields();
@@ -188,7 +215,8 @@ public:
         auto dbl = [&](double v) { if ( i < nf ) r->Assign(i, zeek::make_intrusive<zeek::DoubleVal>(v)); i++; };
         auto ival = [&](double v) { if ( i < nf ) r->Assign(i, zeek::make_intrusive<zeek::IntervalVal>(v)); i++; };
         // Seconds as Zeek computes them from the timeval, so start equals conn.log's ts.
-        r->Assign(i++, zeek::make_intrusive<zeek::TimeVal>(double(f.first / 1000000) + double(f.first % 1000000) / 1e6));
+        if ( i < nf ) r->Assign(i, zeek::make_intrusive<zeek::TimeVal>(double(f.first / 1000000) + double(f.first % 1000000) / 1e6));
+        i++;
         // duration is Zeek's own (conn.log's), unset where Zeek writes none; span is the first
         // to last packet as this plugin saw them, signed with out of order timestamps.
         double zd = conn->LastTime() - conn->StartTime();
@@ -197,7 +225,8 @@ public:
         const double sc = cfg.time_microseconds ? 1.0 : 1e-6;   // internal times are microseconds
         auto rs = [&](const Running& x) { dbl(x.sum * sc); dbl(x.min * sc); dbl(x.max * sc); dbl(x.mean * sc); dbl(x.Std() * sc); };
         // The originator is the endpoint matching the connection's final originator.
-        // ICMP and other protocols carry no ports (Zeek uses type/code), so only the address counts.
+        // ICMP endpoints carry their message type as the port, as Zeek's connection does;
+        // other protocols have no ports, so only the address counts.
         auto is_orig_ep = [&](int e) {
             return ep_set[e] && ep_addr[e] == conn->OrigAddr() && (! has_ports || ep_port[e] == conn->OrigPort());
         };
@@ -228,8 +257,10 @@ public:
         cnt(f.active.n); dbl(f.active.min * sc); dbl(f.active.max * sc); dbl(f.active.mean * sc); dbl(f.active.Std() * sc);
         cnt(f.idle.n); dbl(f.idle.min * sc); dbl(f.idle.max * sc); dbl(f.idle.mean * sc); dbl(f.idle.Std() * sc);
 
-        if ( i != stats_type->NumFields() ) {
-            zeek::reporter->InternalWarning("FlowMeter: %d values for %d fields", i, stats_type->NumFields());
+        // More values than fields: script and plugin differ, so the columns would not line up.
+        // Fewer is fine: fields added by a redef of FlowMeter::Stats are left unset.
+        if ( i > nf ) {
+            zeek::reporter->InternalWarning("FlowMeter: %d values for %d fields", i, nf);
             return;
         }
         zeek::event_mgr.Enqueue(flow_done, zeek::make_intrusive<zeek::StringVal>(conn->GetUID().Base62("C")),
@@ -253,12 +284,14 @@ public:
                    zeek::packet_analysis::SkipReason reason) override {
         if ( pkt.ip_hdr ) {
             // IP bytes in the capture, when the IP header points into the captured data
+            // (otherwise a buffer of Zeek's own, such as reassembled fragments). Compared as
+            // integers: ordering pointers into different buffers is unspecified in C++.
             uint32_t cap_ip = UINT32_MAX;
-            const u_char* start = pkt.ip_hdr->IP4_Hdr() ? reinterpret_cast<const u_char*>(pkt.ip_hdr->IP4_Hdr())
-                                                         : reinterpret_cast<const u_char*>(pkt.ip_hdr->IP6_Hdr());
-            const u_char* end = pkt.data + pkt.cap_len;
-            if ( pkt.data && start >= pkt.data && start <= end )
-                cap_ip = end - start;
+            auto start = reinterpret_cast<std::uintptr_t>(pkt.ip_hdr->IP4_Hdr() ? static_cast<const void*>(pkt.ip_hdr->IP4_Hdr())
+                                                                                 : static_cast<const void*>(pkt.ip_hdr->IP6_Hdr()));
+            auto data = reinterpret_cast<std::uintptr_t>(pkt.data);
+            if ( pkt.data && start >= data && start <= data + pkt.cap_len )
+                cap_ip = data + pkt.cap_len - start;
             m.Observe(int64_t(pkt.ts.tv_sec) * 1000000 + pkt.ts.tv_usec, pkt.ip_hdr.get(), cap_ip, action == zeek::packet_analysis::PacketAction::Skip,
                       reason == zeek::packet_analysis::SkipReason::BadChecksum);
         }
@@ -283,9 +316,12 @@ public:
     }
 
 protected:
-    void DeliverPacket(int, const u_char*, bool is_orig, uint64_t, const zeek::IP_Hdr* ip, int) override {
+    // len is the IP payload present in the capture (Zeek passes the smaller of the payload
+    // length and the bytes captured after the IP header); caplen is the whole frame's.
+    void DeliverPacket(int len, const u_char*, bool, uint64_t, const zeek::IP_Hdr* ip, int) override {
         if ( ip )
-            m.Observe(std::llround(zeek::run_state::network_time * 1e6), ip, UINT32_MAX);
+            m.Observe(std::llround(zeek::run_state::network_time * 1e6), ip,
+                      len >= 0 ? ip->HdrLen() + uint32_t(len) : UINT32_MAX);
     }
 
 private:
@@ -338,10 +374,13 @@ void Plugin::HookSetupAnalyzerTree(zeek::Connection* conn) {
             cfg.icmp_header_as_payload = get("icmp_header_as_payload");
             cfg.min_header_all_protocols = get("min_header_all_protocols");
             cfg.min_header_zero = get("min_header_zero");
+            cfg.tcp_header_from_offset = get("tcp_header_from_offset");
             cfg.time_microseconds = get("time_microseconds");
             cfg.bulk_per_period_avg = get("bulk_per_period_avg");
             int k = rv->GetType<zeek::RecordType>()->FieldOffset("bulk_min_packets");
             if ( k >= 0 ) cfg.bulk_min_packets = rv->GetFieldAs<zeek::CountVal>(k);
+            // A run starts at one packet, so fewer than 2 would count packets but no runs.
+            if ( cfg.bulk_min_packets < 2 ) cfg.bulk_min_packets = 2;
         }
     }
     if ( auto* a = conn->GetSessionAdapter() ) {

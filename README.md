@@ -102,6 +102,7 @@ All `&redef`, all recorded in `flowmeter_config.log`.
 | `icmp_header_as_payload` | F | ICMP's 8 bytes: header (F) or payload (T) |
 | `min_header_all_protocols` | F | minimum header size over TCP only (F) or every protocol with a header (T) |
 | `min_header_zero` | F | 0-byte headers (no readable transport header) left out of the minimum (F) or counted (T) |
+| `tcp_header_from_offset` | F | TCP data offset under 5 (malformed): header 20 bytes (F) or from the offset, 0 to 16 bytes (T) |
 | `time_microseconds` | F | IAT, active, idle and bulk times in seconds (F) or microseconds (T) |
 | `bulk_per_period_avg` | F | also write `*_bulk_pkts_avg` and `*_bulk_bytes_avg` per bulk period |
 | `bulk_min_packets` | 4 | payload packets in a row for a bulk transfer |
@@ -115,10 +116,11 @@ else.
 
 | Setting | `default` | `zeek-flowmeter` | Reason for the default |
 |---|---|---|---|
-| `abs_gap` | F | T | a gap is the time between two packets; a negative one shows input out of time order, which an absolute value hides |
+| `abs_gap` | F | T | a gap is the time between two packets; a negative one shows input out of time order, which an absolute value hides (with T, bulk and active durations add up absolute gaps) |
 | `time_microseconds` | F | T | the unit of the log it is written to: Zeek writes intervals in seconds, as `duration` here and in `conn.log` |
 | `min_header_all_protocols` | F | T | the minimum tells something only where header sizes vary, in TCP; UDP and ICMP headers are always 8 bytes |
 | `min_header_zero` | F | T | a packet without a readable header has no header size, not one of 0 |
+| `tcp_header_from_offset` | F | T | a TCP header is at least 20 bytes; a smaller offset is a fault, which `*_skipped` shows, not a header size |
 | `bulk_min_packets` | 4 | 5 | the threshold of the bulk features' first definition (CICFlowMeter); any other is a variant |
 | `bulk_per_period_avg` | F | T | the totals and the number of periods are written always; the averages follow from them |
 
@@ -153,7 +155,8 @@ plugin and checks each flow against `conn.log` and against known values:
 packet and byte counts, start times, payload behind IPv6 extension headers,
 role flips, bad checksums, truncated packets, protocols other than TCP and
 UDP, the settings and the profile, an ECN handshake, a host's ICMP, TCP and UDP
-traffic with itself, and segments with an IP length of 0. The traces are small synthetic
+traffic with itself, segments with an IP length of 0, TCP data offsets under 5,
+and a bulk transfer with a packet out of time order. The traces are small synthetic
 captures with documentation addresses; the scripts that made them are next
 to them.
 

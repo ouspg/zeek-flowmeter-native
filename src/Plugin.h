@@ -9,6 +9,8 @@ public:
     zeek::plugin::Configuration Configure() override;
     void InitPostScript() override;
     void HookSetupAnalyzerTree(zeek::Connection* conn) override;
-} plugin;
+};
+
+extern Plugin plugin;
 
 } // namespace zeek::plugin::Flow_Meter

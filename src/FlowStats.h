@@ -43,8 +43,9 @@ struct Dir {
     uint32_t init_win = 0;       // window of the first packet in this direction
     // Bulk transfer (CIC rules): >= 4 payload packets, each within 1 s of the
     // previous one, with no payload packet from the other side in between.
-    int64_t bulk_start = 0, bulk_last = 0;      // microseconds
-    uint64_t bulk_cnt_h = 0, bulk_size_h = 0;       // current candidate run
+    int64_t bulk_last = 0;                      // microseconds
+    uint64_t bulk_cnt_h = 0, bulk_size_h = 0;   // current candidate run
+    double bulk_dur_h = 0;                      // its gaps added up, microseconds
     uint64_t bulk_states = 0, bulk_pkts = 0, bulk_bytes = 0;
     double bulk_dur = 0;
 };
@@ -55,7 +56,8 @@ struct Flow {
     Running flow_iat;
     // Active/idle: a gap above the activity timeout ends an active period.
     Running active, idle;
-    int64_t active_start = -1;
+    int64_t active_start = -1;   // set once the first packet is seen
+    double active_len = 0;       // current active period: its gaps added up, microseconds
     Running len;                 // IP total length, both directions
     uint64_t subflows = 1;       // 1 + gaps above the subflow threshold (1 s)
 };

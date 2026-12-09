@@ -27,6 +27,8 @@ export {
 	const min_header_all_protocols = F &redef;
 	## Minimum header size: 0-byte headers (no readable transport header) ignored (F) or counted (T).
 	const min_header_zero = F &redef;
+	## TCP data offset under 5 (a malformed header): header 20 bytes (F) or from the offset (T).
+	const tcp_header_from_offset = F &redef;
 	## IAT, active, idle and bulk times: seconds (F) or microseconds (T). Durations stay seconds.
 	const time_microseconds = F &redef;
 	## Also write *_bulk_pkts_avg and *_bulk_bytes_avg (per bulk period). The totals and
@@ -41,6 +43,7 @@ export {
 		icmp_header_as_payload: bool;
 		min_header_all_protocols: bool;
 		min_header_zero: bool;
+		tcp_header_from_offset: bool;
 		time_microseconds: bool;
 		bulk_per_period_avg: bool;
 		bulk_min_packets: count;
@@ -187,11 +190,14 @@ event zeek_init() &priority=10
 	{
 	if ( profile != "default" && profile != "zeek-flowmeter" )
 		Reporter::error(fmt("FlowMeter::profile must be \"default\" or \"zeek-flowmeter\", not \"%s\"", profile));
+	if ( bulk_min_packets < 2 )
+		Reporter::error(fmt("FlowMeter::bulk_min_packets must be at least 2, not %d; 2 is used", bulk_min_packets));
 	local z = profile == "zeek-flowmeter";
 	settings = Settings($abs_gap = abs_gap || z,
 	                    $icmp_header_as_payload = icmp_header_as_payload,
 	                    $min_header_all_protocols = min_header_all_protocols || z,
 	                    $min_header_zero = min_header_zero || z,
+	                    $tcp_header_from_offset = tcp_header_from_offset || z,
 	                    $time_microseconds = time_microseconds || z,
 	                    $bulk_per_period_avg = bulk_per_period_avg || z,
 	                    $bulk_min_packets = z ? 5 : bulk_min_packets);
@@ -217,6 +223,7 @@ event zeek_init() &priority=-5
 		["icmp_header_as_payload"] = fmt("%s", settings$icmp_header_as_payload),
 		["min_header_all_protocols"] = fmt("%s", settings$min_header_all_protocols),
 		["min_header_zero"] = fmt("%s", settings$min_header_zero),
+		["tcp_header_from_offset"] = fmt("%s", settings$tcp_header_from_offset),
 		["time_microseconds"] = fmt("%s", settings$time_microseconds),
 		["bulk_per_period_avg"] = fmt("%s", settings$bulk_per_period_avg),
 		["tcp_inactivity_timeout_s"] = fmt("%f", interval_to_double(tcp_inactivity_timeout)),

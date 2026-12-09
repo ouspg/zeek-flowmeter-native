@@ -28,7 +28,7 @@ def check(ok, msg):
         fails += 1
         print("FAIL", msg)
 
-for trace in ("flowdef.pcap", "flowdef-b.pcap", "exthdr.pcap", "other.pcap", "flip.pcap", "flip2.pcap", "trunc.pcap", "knobs.pcap"):
+for trace in ("flowdef.pcap", "flowdef-b.pcap", "exthdr.pcap", "other.pcap", "flip.pcap", "flip2.pcap", "trunc.pcap", "knobs.pcap", "badtcp.pcap"):
     conn, fm = run(trace)
     c = {r["uid"]: r for r in conn}
     check(len(fm) == len(conn), f"{trace}: {len(fm)} flowmeter rows vs {len(conn)} conn rows")
@@ -137,6 +137,29 @@ for r in sf:
         check(r["fm.orig_payload"] == k["orig_bytes"] == 6000, f"len 0: payload {r['fm.orig_payload']}")
         check(r["fm.orig_bytes"] == k["orig_ip_bytes"] + 2 * 3040, f"len 0: bytes {r['fm.orig_bytes']}")
         check(r["fm.orig_psh"] == 2, f"len 0: PSH {r['fm.orig_psh']}")
+
+# badtcp.pcap: TCP data offset 0 and 3 (Zeek skips both); a bulk run with a backward step
+def by_orig(extra=()):
+    c, f = run("badtcp.pcap", extra=extra)
+    cm = {r["uid"]: r for r in c}
+    return {cm[r["uid"]]["id.orig_h"]: r for r in f}
+bd, bz = by_orig(), by_orig(("FlowMeter::profile=zeek-flowmeter",))
+o, oz = bd["10.6.1.1"], bz["10.6.1.1"]
+check(o["fm.orig_skipped"] == 2 and oz["fm.orig_skipped"] == 2, "bad offset: both packets skipped")
+# default: 20-byte header; profile: header from the offset (0, 12), as zeek-flowmeter
+check((o["fm.orig_header"], o["fm.orig_payload"], o["fm.orig_min_seg"]) == (100, 50, 20),
+      f"bad offset default: {o['fm.orig_header']}/{o['fm.orig_payload']}/{o['fm.orig_min_seg']}")
+check((oz["fm.orig_header"], oz["fm.orig_payload"], oz["fm.orig_min_seg"]) == (72, 78, 0),
+      f"bad offset profile: {oz['fm.orig_header']}/{oz['fm.orig_payload']}/{oz['fm.orig_min_seg']}")
+check(o["fm.orig_urg"] == 2 and oz["fm.orig_urg"] == 2 and o["fm.orig_psh"] == 3, "bad offset: flags not read")
+b, bzz = bd["10.6.2.1"], bz["10.6.2.1"]
+# the backward step continues the run: signed by default (0.04 s), absolute gaps with the profile (0.05 s)
+check((b["fm.orig_bulk_periods"], b["fm.orig_bulk_pkts"]) == (1, 6) and abs(b["fm.orig_bulk_dur"] - 0.04) < 1e-9,
+      f"out-of-order bulk default: {b['fm.orig_bulk_pkts']} pkts {b['fm.orig_bulk_dur']}")
+check((bzz["fm.orig_bulk_periods"], bzz["fm.orig_bulk_pkts"]) == (1, 6) and abs(bzz["fm.orig_bulk_dur"] - 50000) < 1e-3,
+      f"out-of-order bulk profile: {bzz['fm.orig_bulk_pkts']} pkts {bzz['fm.orig_bulk_dur']}")
+check(abs(b["fm.active_max"] - 0.06) < 1e-9 and abs(bzz["fm.active_max"] - 70000) < 1e-3,
+      f"out-of-order active: {b['fm.active_max']} / {bzz['fm.active_max']}")
 
 print("FAILED" if fails else "ok", fails)
 sys.exit(1 if fails else 0)

@@ -28,7 +28,7 @@ def check(ok, msg):
         fails += 1
         print("FAIL", msg)
 
-for trace in ("flowdef.pcap", "flowdef-b.pcap", "exthdr.pcap", "other.pcap", "flip.pcap", "flip2.pcap", "trunc.pcap", "knobs.pcap", "badtcp.pcap"):
+for trace in ("flowdef.pcap", "flowdef-b.pcap", "exthdr.pcap", "other.pcap", "flip.pcap", "flip2.pcap", "trunc.pcap", "knobs.pcap", "badtcp.pcap", "frag.pcap"):
     conn, fm = run(trace)
     c = {r["uid"]: r for r in conn}
     check(len(fm) == len(conn), f"{trace}: {len(fm)} flowmeter rows vs {len(conn)} conn rows")
@@ -161,6 +161,22 @@ check((bzz["fm.orig_bulk_periods"], bzz["fm.orig_bulk_pkts"]) == (1, 6) and abs(
       f"out-of-order bulk profile: {bzz['fm.orig_bulk_pkts']} pkts {bzz['fm.orig_bulk_dur']}")
 check(abs(b["fm.active_max"] - 0.06) < 1e-9 and abs(bzz["fm.active_max"] - 60000) < 1e-3,
       f"out-of-order active: {b['fm.active_max']} / {bzz['fm.active_max']}")
+
+# frag.pcap: Zeek reassembles IP fragments and the tap sees whole packets, never truncated
+for prof in ((), ("FlowMeter::profile=zeek-flowmeter",)):
+    c, f = run("frag.pcap", extra=prof)
+    cm = {r["uid"]: r for r in c}
+    fr = {cm[r["uid"]]["id.orig_h"]: r for r in f}
+    for h, r in fr.items():
+        check((r["fm.orig_truncated"], r["fm.resp_truncated"]) == (0, 0), f"frag {h} {prof}: truncated")
+    want = {"10.8.1.1": (1, 3000, 1, 100), "10.8.2.1": (2, 3102, 2, 578), "10.8.3.1": (3, 2000, 2, 0),
+            "2001:db8:f::1": (1, 3000, 0, 0)}
+    for h, (op, opay, rp, rpay) in want.items():
+        r = fr.get(h, {})
+        got = (r.get("fm.orig_pkts"), r.get("fm.orig_payload"), r.get("fm.resp_pkts"), r.get("fm.resp_payload"))
+        check(got == (op, opay, rp, rpay), f"frag {h} {prof}: pkts/payload {got}")
+    t = fr.get("10.8.3.1", {})
+    check((t.get("fm.orig_psh"), t.get("fm.orig_header")) == (1, 60), f"frag tcp {prof}: psh/header {t.get('fm.orig_psh')}/{t.get('fm.orig_header')}")
 
 print("FAILED" if fails else "ok", fails)
 sys.exit(1 if fails else 0)

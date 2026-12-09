@@ -143,10 +143,17 @@ payload, CWR and ECE columns swapped) that 1.1.0 includes:
   an epoch time held as a double, which zeek-flowmeter uses;
 - where they differed beyond that, zeek-flowmeter was wrong.
 
-Run time on the same slice, same machine: Zeek alone 32 s and 3.6 GB, Zeek
-with Flow::Meter 52 s and 4.3 GB, Zeek with zeek-flowmeter (047f297 and the two
-fixes) 208 s and 10.3 GB. zeek-flowmeter 1.1.0 is faster: its changelog reports
-the time it adds to Zeek going from 26 s to 16 s on a 1.8 million packet trace.
+Run time on the same slice (846,472 connections), all on the Zeek 9.0.2 image
+of the Dockerfile, one run at a time on one machine, median of three runs
+(`zeek -D`, JSON logs; peak resident memory of the Zeek process):
+
+| | Wall time | Added to Zeek | Peak memory |
+|---|---|---|---|
+| Zeek alone | 34 s | | 3.6 GB |
+| Zeek with Flow::Meter | 51 s | 17 s | 4.3 GB |
+| Zeek with Flow::Meter, profile `zeek-flowmeter` | 52 s | 18 s | 4.3 GB |
+| Zeek with zeek-flowmeter 1.1.0 | 144 s | 110 s | 5.5 GB |
+| Zeek with zeek-flowmeter 047f297 and the two fixes | 231 s | 197 s | 10.2 GB |
 
 ## Tests
 

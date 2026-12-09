@@ -132,16 +132,43 @@ and down/up ratio follow from the columns here.
 
 ## Compared with zeek-flowmeter
 
-Before zeek-flowmeter 1.1.0, Flow::Meter 0.1.0 (080c7c3) with its profile for
-zeek-flowmeter 047f297 was compared, on a 100 MB slice of a public backbone
-trace (MAWI), against 047f297 with two fixes (IPv6 extension headers counted as
-payload, CWR and ECE columns swapped) that 1.1.0 includes:
+Flow::Meter 0.2.0 with the `zeek-flowmeter` profile was compared with
+zeek-flowmeter 1.1.0, both on Zeek 9.0.2, on two sets of captures:
 
-- packet, flag and length values equal on all but 3 of 381,644 connections
-  without truncated packets or changed roles;
-- timing values within 0.25 µs per packet on 99.8% or more, the precision of
-  an epoch time held as a double, which zeek-flowmeter uses;
-- where they differed beyond that, zeek-flowmeter was wrong.
+- a 100 MB slice of a public backbone trace: MAWI samplepoint-F, 2026-10-31
+  14:00 JST, the first 10^8 bytes of the compressed file (3.76 million
+  packets, 9.7 s), built by `datasets/mawi-slice.sh` in
+  [flowlint-repro](https://github.com/ouspg/flowlint-repro), which checks its
+  SHA-256;
+- the five CIC-IDS2017 captures, Monday to Friday, checked against their
+  published SHA-256 sums.
+
+Over the 2,490,468 connections without truncated packets or changed roles
+(377,251 on MAWI, 322,608 to 545,707 per CIC-IDS2017 day), matched on
+addresses, ports and start time:
+
+- packet, flag, length and bulk values are equal on every connection (on
+  CIC-IDS2017 Thursday and Friday, port scans open connections with the same
+  ports in the same microsecond; runs with the same seeds, matched on uid,
+  show those equal too);
+- inter-arrival and idle times agree within 0.25 µs per packet on 99.9% or
+  more of the connections of every capture, the precision of an epoch time
+  held as a double, which zeek-flowmeter uses; so does `span` with its
+  `flow_duration`;
+- active times agree on 98.5% or more of every capture but CIC-IDS2017
+  Friday, where they agree on 89.5%.
+
+Beyond that precision, the timing differences found have two causes.
+zeek-flowmeter times a packet by `network_time()`, which Zeek never moves
+backwards, so a packet stamped earlier than one already seen in the capture
+(any connection) is timed later than its own timestamp; Flow::Meter uses the
+packet's own timestamp; with the profile, a packet stamped earlier than its
+connection's last one takes that one's time. And Flow::Meter counts an active period of a single packet after an
+idle gap, lasting 0, which zeek-flowmeter leaves out: Friday's port scan and
+DDoS traffic hold many connections with such a period. With zeek-flowmeter
+changed to time packets by their own timestamp, every
+inter-arrival, idle and `span` value agrees within 0.25 µs per packet, and only
+the single-packet active periods remain.
 
 Run time on the same slice (846,472 connections), all on the Zeek 9.0.2 image
 of the Dockerfile, one run at a time on one machine, median of three runs

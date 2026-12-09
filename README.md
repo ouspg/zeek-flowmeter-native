@@ -162,9 +162,18 @@ to them.
 Version 0.2.0 (`CHANGES.md`). Written with an AI coding assistant (Claude,
 through Claude Code), against the test traces and the comparison above. It is
 used as a reference extractor in work on auditing flow datasets (flowlint,
-paper under review).
+paper under review, below).
 Whether its features serve detection research has not been tested. It is
 published for whoever wants to take it further.
+
+## Citing
+
+If you use Flow::Meter, please cite the paper that uses it as a reference extractor:
+
+> Pekka Pietikäinen. flowlint: Auditing network intrusion detection datasets from the feature
+> table alone. arXiv:2612.12931, 2026. <https://arxiv.org/abs/2612.12931>
+
+`CITATION.cff` has the same in machine-readable form; GitHub's "Cite this repository" uses it.
 
 ## License
 

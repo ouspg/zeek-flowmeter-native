@@ -1,0 +1,36 @@
+cff-version: 1.2.0
+message: "If you use Flow::Meter, please cite the paper below, which uses it as a reference extractor."
+type: software
+title: "Flow::Meter"
+abstract: >-
+  Per-connection flow statistics for Zeek, as a native plugin: the feature set
+  of CICFlowMeter and zeek-flowmeter, computed in C++ over Zeek's own
+  connections.
+authors:
+  - family-names: Pietikäinen
+    given-names: Pekka
+    affiliation: University of Oulu
+    orcid: "https://orcid.org/0000-0002-0878-3973"
+version: "0.2.0"
+license: BSD-3-Clause
+repository-code: https://github.com/ouspg/zeek-flowmeter-native
+keywords:
+  - Zeek
+  - network flows
+  - CICFlowMeter
+  - network intrusion detection
+preferred-citation:
+  type: article
+  title: "flowlint: Auditing network intrusion detection datasets from the feature table alone"
+  authors:
+    - family-names: Pietikäinen
+      given-names: Pekka
+      orcid: "https://orcid.org/0000-0002-0878-3973"
+  year: 2026
+  journal: arXiv
+  identifiers:
+    - type: other
+      value: "arXiv:2612.12931"
+    - type: doi
+      value: "10.48550/arXiv.2612.12931"
+  url: "https://arxiv.org/abs/2612.12931"

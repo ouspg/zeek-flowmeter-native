@@ -41,7 +41,7 @@ with open(os.path.join(out, "trunc.pcap"), "wb") as fh:
     for r in sorted(recs, key=lambda r: struct.unpack("<II", r[:8])):
         fh.write(r)
 
-# --- knobs.pcap: out-of-order UDP (abs_gap, min header), two TCP bulk periods, IPv4 ICMP echo and unreachable
+# --- knobs.pcap: out-of-order UDP (hold_time, min header), two TCP bulk periods, IPv4 ICMP echo and unreachable
 from scapy.all import UDP
 k = []
 def kadd(pk, t):

@@ -98,7 +98,7 @@ All `&redef`, all recorded in `flowmeter_config.log`.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `abs_gap` | F | gaps from out-of-order packets: signed (F) or absolute (T) |
+| `hold_time` | F | a packet stamped earlier than its connection's last one: its own time, a negative gap (F), or the last one's time, a gap of 0 (T) |
 | `icmp_header_as_payload` | F | ICMP's 8 bytes: header (F) or payload (T) |
 | `min_header_all_protocols` | F | minimum header size over TCP only (F) or every protocol with a header (T) |
 | `min_header_zero` | F | 0-byte headers (no readable transport header) left out of the minimum (F) or counted (T) |
@@ -116,7 +116,7 @@ else.
 
 | Setting | `default` | `zeek-flowmeter` | Reason for the default |
 |---|---|---|---|
-| `abs_gap` | F | T | a gap is the time between two packets; a negative one shows input out of time order, which an absolute value hides (with T, bulk and active durations add up absolute gaps) |
+| `hold_time` | F | T | a gap is the time between two packets as captured; a negative one shows input out of time order, which holding the time hides |
 | `time_microseconds` | F | T | the unit of the log it is written to: Zeek writes intervals in seconds, as `duration` here and in `conn.log` |
 | `min_header_all_protocols` | F | T | the minimum tells something only where header sizes vary, in TCP; UDP and ICMP headers are always 8 bytes |
 | `min_header_zero` | F | T | a packet without a readable header has no header size, not one of 0 |

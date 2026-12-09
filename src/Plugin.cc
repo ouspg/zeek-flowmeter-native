@@ -34,7 +34,7 @@ static double bulk_gap = 1.0;          // seconds
 
 // Resolved knobs (script record FlowMeter::settings), loaded when the first connection starts.
 static struct {
-    bool abs_gap = false, icmp_header_as_payload = false, min_header_all_protocols = false;
+    bool hold_time = false, icmp_header_as_payload = false, min_header_all_protocols = false;
     bool min_header_zero = false, tcp_header_from_offset = false;
     bool time_microseconds = false, bulk_per_period_avg = false;
     uint64_t bulk_min_packets = 4;
@@ -50,6 +50,11 @@ public:
     // the originator is decided only in Emit(), from the connection's final roles.
     // cap_ip: IP bytes present in the capture (UINT32_MAX if unknown).
     void Observe(int64_t t, const zeek::IP_Hdr* ip, uint32_t cap_ip, bool skipped = false, bool badsum = false) {
+        // A packet stamped earlier than the connection's last one: its own time by default,
+        // giving negative gaps; with hold_time the connection's time does not go back and
+        // the packet takes the last one's time, a gap of 0 (as zeek-flowmeter).
+        if ( cfg.hold_time && f.first >= 0 && t < f.last )
+            t = f.last;
         uint32_t total = ip->TotalLen();
         uint32_t hdr = ip->HdrLen();
         uint32_t l4 = ip->PayloadLen();
@@ -122,15 +127,12 @@ public:
             f.active_start = t;
         }
         else {
-            // Out of order input gives negative gaps; the default keeps them, the zeek-flowmeter
-            // profile takes the absolute value.
-            int64_t g = t - f.last;
-            double gap = cfg.abs_gap ? std::llabs(g) : g;
+            // Out of order input gives negative gaps, unless hold_time.
+            double gap = double(t - f.last);
             f.flow_iat.Add(gap);
             if ( gap > subflow_gap * 1e6 )
                 f.subflows++;
-            // An active period's length is the sum of its gaps: last minus first packet when
-            // signed, the absolute gaps added up with abs_gap (as zeek-flowmeter).
+            // An active period's length is the sum of its gaps.
             if ( gap > activity_timeout * 1e6 ) {
                 f.active.Add(f.active_len);
                 f.idle.Add(gap);
@@ -148,10 +150,10 @@ public:
             Dir& o = f.d[1 - idx];
             // The other side sending payload ends our candidate run.
             o.bulk_cnt_h = 0;
-            // A backward step continues the run, as in CICFlowMeter and zeek-flowmeter; its gap
-            // counts signed, or absolute with abs_gap (as zeek-flowmeter), like every other gap.
+            // A backward step continues the run, as in CICFlowMeter; its gap counts signed,
+            // like every other gap.
             int64_t bg = t - d.bulk_last;
-            double step = cfg.abs_gap ? double(std::llabs(bg)) : double(bg);
+            double step = double(bg);
             if ( d.bulk_cnt_h == 0 || bg >= bulk_gap * 1e6 ) {
                 d.bulk_cnt_h = 1;
                 d.bulk_size_h = payload;
@@ -177,8 +179,7 @@ public:
         }
 
         if ( d.last >= 0 ) {
-            int64_t g = t - d.last;
-            d.iat.Add(cfg.abs_gap ? double(std::llabs(g)) : double(g));
+            d.iat.Add(double(t - d.last));
         }
         d.last = t;
         d.pkts++;
@@ -370,7 +371,7 @@ void Plugin::HookSetupAnalyzerTree(zeek::Connection* conn) {
         if ( id && id->GetVal() ) {
             auto rv = id->GetVal()->AsRecordVal();
             auto get = [&](const char* n) { int k = rv->GetType<zeek::RecordType>()->FieldOffset(n); return k >= 0 && rv->GetFieldAs<zeek::BoolVal>(k); };
-            cfg.abs_gap = get("abs_gap");
+            cfg.hold_time = get("hold_time");
             cfg.icmp_header_as_payload = get("icmp_header_as_payload");
             cfg.min_header_all_protocols = get("min_header_all_protocols");
             cfg.min_header_zero = get("min_header_zero");

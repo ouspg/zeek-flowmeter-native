@@ -19,8 +19,9 @@ export {
 
 	## Knobs for definitions where extractors differ. All default to F (the plugin's
 	## documented behavior); profile "zeek-flowmeter" sets them to what that script does.
-	## Gaps from out-of-order input: signed (F) or absolute (T).
-	const abs_gap = F &redef;
+	## A packet stamped earlier than its connection's last one: its own time, a negative
+	## gap (F), or the last one's time, a gap of 0, so the connection's time never goes back (T).
+	const hold_time = F &redef;
 	## ICMP's 8 header bytes: header (F) or payload (T).
 	const icmp_header_as_payload = F &redef;
 	## Minimum header size: TCP only (F) or over every protocol that has a header (T).
@@ -39,7 +40,7 @@ export {
 	const profile = "default" &redef;
 
 	type Settings: record {
-		abs_gap: bool;
+		hold_time: bool;
 		icmp_header_as_payload: bool;
 		min_header_all_protocols: bool;
 		min_header_zero: bool;
@@ -193,7 +194,7 @@ event zeek_init() &priority=10
 	if ( bulk_min_packets < 2 )
 		Reporter::error(fmt("FlowMeter::bulk_min_packets must be at least 2, not %d; 2 is used", bulk_min_packets));
 	local z = profile == "zeek-flowmeter";
-	settings = Settings($abs_gap = abs_gap || z,
+	settings = Settings($hold_time = hold_time || z,
 	                    $icmp_header_as_payload = icmp_header_as_payload,
 	                    $min_header_all_protocols = min_header_all_protocols || z,
 	                    $min_header_zero = min_header_zero || z,
@@ -219,7 +220,7 @@ event zeek_init() &priority=-5
 		["bulk_gap_s"] = fmt("%f", interval_to_double(bulk_gap)),
 		["bulk_min_packets"] = fmt("%d", settings$bulk_min_packets),
 		["profile"] = profile,
-		["abs_gap"] = fmt("%s", settings$abs_gap),
+		["hold_time"] = fmt("%s", settings$hold_time),
 		["icmp_header_as_payload"] = fmt("%s", settings$icmp_header_as_payload),
 		["min_header_all_protocols"] = fmt("%s", settings$min_header_all_protocols),
 		["min_header_zero"] = fmt("%s", settings$min_header_zero),

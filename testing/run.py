@@ -96,7 +96,7 @@ def knob_rows(extra=()):
     return out
 kd, kz = knob_rows(), knob_rows(("FlowMeter::profile=zeek-flowmeter",))
 u, uz = kd[("udp", "10.4.1.1")], kz[("udp", "10.4.1.1")]
-check(u["fm.iat_min"] < 0 and abs(uz["fm.iat_min"] - abs(u["fm.iat_min"]) * 1e6) < 1e-3, "abs_gap: negative gap not made absolute")
+check(u["fm.iat_min"] < 0 and uz["fm.iat_min"] == 0 and uz["fm.span"] >= 0, f"hold_time: backward packet must give a gap of 0, got {uz['fm.iat_min']}")
 check(u["fm.orig_min_seg"] == 0 and uz["fm.orig_min_seg"] == 8, f"min_header_all_protocols: {u['fm.orig_min_seg']} / {uz['fm.orig_min_seg']}")
 tb, tz = kd[("tcp", "10.4.2.1")], kz[("tcp", "10.4.2.1")]
 check(tb["fm.orig_bulk_periods"] == 2 and tb["fm.orig_bulk_pkts"] == 9, "bulk: expected 2 periods, 9 packets")
@@ -153,12 +153,13 @@ check((oz["fm.orig_header"], oz["fm.orig_payload"], oz["fm.orig_min_seg"]) == (7
       f"bad offset profile: {oz['fm.orig_header']}/{oz['fm.orig_payload']}/{oz['fm.orig_min_seg']}")
 check(o["fm.orig_urg"] == 2 and oz["fm.orig_urg"] == 2 and o["fm.orig_psh"] == 3, "bad offset: flags not read")
 b, bzz = bd["10.6.2.1"], bz["10.6.2.1"]
-# the backward step continues the run: signed by default (0.04 s), absolute gaps with the profile (0.05 s)
+# the backward step continues the run: signed by default (0.04 s); with the profile (hold_time) the
+# packet takes the last one's time, a gap of 0 (0.04 s = 40,000 us)
 check((b["fm.orig_bulk_periods"], b["fm.orig_bulk_pkts"]) == (1, 6) and abs(b["fm.orig_bulk_dur"] - 0.04) < 1e-9,
       f"out-of-order bulk default: {b['fm.orig_bulk_pkts']} pkts {b['fm.orig_bulk_dur']}")
-check((bzz["fm.orig_bulk_periods"], bzz["fm.orig_bulk_pkts"]) == (1, 6) and abs(bzz["fm.orig_bulk_dur"] - 50000) < 1e-3,
+check((bzz["fm.orig_bulk_periods"], bzz["fm.orig_bulk_pkts"]) == (1, 6) and abs(bzz["fm.orig_bulk_dur"] - 40000) < 1e-3,
       f"out-of-order bulk profile: {bzz['fm.orig_bulk_pkts']} pkts {bzz['fm.orig_bulk_dur']}")
-check(abs(b["fm.active_max"] - 0.06) < 1e-9 and abs(bzz["fm.active_max"] - 70000) < 1e-3,
+check(abs(b["fm.active_max"] - 0.06) < 1e-9 and abs(bzz["fm.active_max"] - 60000) < 1e-3,
       f"out-of-order active: {b['fm.active_max']} / {bzz['fm.active_max']}")
 
 print("FAILED" if fails else "ok", fails)

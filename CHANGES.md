@@ -27,11 +27,17 @@ Columns are unchanged. Values change for the connections each fix describes.
 - New setting `tcp_header_from_offset`: such a header is taken from the
   offset (0 to 16 bytes), as zeek-flowmeter 1.1.0 does. The `zeek-flowmeter`
   profile sets it.
-- With `abs_gap` (the `zeek-flowmeter` profile), bulk and active durations are
-  the sums of absolute gaps, as in zeek-flowmeter 1.1.0. They were the last
-  packet's time minus the first's, which a backward step can make negative.
-  Without it they are unchanged: a backward step continues a bulk run, as in
-  CICFlowMeter, and counts as a negative gap.
+- The setting `abs_gap` is replaced by `hold_time`. zeek-flowmeter never sees a
+  negative gap: its time never goes back, so a packet stamped earlier than its
+  connection's last one takes that time, a gap of 0. `abs_gap` took the
+  absolute value instead, which matched zeek-flowmeter in no version. With
+  `hold_time` (set by the `zeek-flowmeter` profile) a packet does the same as
+  in zeek-flowmeter, and every gap, duration and `span` follows from it.
+  zeek-flowmeter 1.1.0 holds the time across all connections of the capture,
+  which times some packets later than their own timestamp (fix proposed
+  upstream); Flow::Meter holds it per connection. Without the setting,
+  nothing changes: a backward step gives a negative gap, continues a bulk
+  run, as in CICFlowMeter, and shows in `span`.
 - `bulk_min_packets` under 2 is an error; 2 is used. With 1, packets were
   counted as bulk without any bulk period.
 - A redef that adds fields to `FlowMeter::Stats` no longer stops all output.

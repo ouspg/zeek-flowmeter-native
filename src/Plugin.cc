@@ -266,6 +266,9 @@ public:
         rs(f.flow_iat);
         cnt(f.active.n); dbl(f.active.min * sc); dbl(f.active.max * sc); dbl(f.active.mean * sc); dbl(f.active.Std() * sc);
         cnt(f.idle.n); dbl(f.idle.min * sc); dbl(f.idle.max * sc); dbl(f.idle.mean * sc); dbl(f.idle.Std() * sc);
+        // Endpoint 0 sent the first packet: is it Zeek's originator?
+        if ( i < nf ) r->Assign(i, zeek::val_mgr->Bool(orig_ep == 0));
+        i++;
 
         // More values than fields: script and plugin differ, so the columns would not line up.
         // Fewer is fine: fields added by a redef of FlowMeter::Stats are left unset.

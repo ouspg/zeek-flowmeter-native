@@ -189,6 +189,17 @@ for extra, rows in want.items():
               f"active {h} {extra}: {g}, want {(n, lo, hi, mean)}")
         check(r["fm.idle_n"] == (2 if h == "10.9.1.1" else 1), f"active {h} {extra}: idle_n {r['fm.idle_n']}")
 
+# first_is_orig: flip.pcap's first connection starts at the server's SYN-ACK, so its first
+# packet's sender is Zeek's responder; exthdr.pcap's connections all start at the client
+fc, ff = run("flip.pcap")
+fcm = {r["uid"]: r for r in fc}
+fo = {fcm[r["uid"]]["id.orig_h"]: r for r in ff}
+check(fo["10.8.1.1"].get("fm.first_is_orig") is False, f"first_is_orig flip: {fo['10.8.1.1'].get('fm.first_is_orig')}")
+_, ef = run("exthdr.pcap")
+check(all(r.get("fm.first_is_orig") is True for r in ef), "first_is_orig exthdr: not all T")
+_, ef0 = run("exthdr.pcap", extra=("FlowMeter::profile=default-0.2.0",))
+check(all("fm.first_is_orig" not in r for r in ef0), "default-0.2.0 writes first_is_orig")
+
 # frag.pcap: Zeek reassembles IP fragments and the tap sees whole packets, never truncated
 for prof in ((), ("FlowMeter::profile=zeek-flowmeter",)):
     c, f = run("frag.pcap", extra=prof)

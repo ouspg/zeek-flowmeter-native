@@ -175,6 +175,12 @@ export {
 		idle_max: double &log;
 		idle_mean: double &log;
 		idle_std: double &log;
+		## The sender of the connection's first packet is Zeek's originator (T) or its
+		## responder (F, Zeek took the roles from the ports or flipped them). Extractors that
+		## take the first packet's sender as the client (CICFlowMeter, NTLFlowLyzer and
+		## most others) have orig and resp the other way round where it is F. Unset with
+		## profile default-0.2.0, which writes 0.2.0's columns.
+		first_is_orig: bool &optional &log;
 	};
 
 	type Info: record {
@@ -252,5 +258,7 @@ event zeek_init() &priority=-5
 
 event FlowMeter::flow_done(uid: string, s: Stats)
 	{
+	if ( profile == "default-0.2.0" )
+		delete s$first_is_orig;
 	Log::write(LOG, [$ts=s$start, $uid=uid, $fm=s]);
 	}

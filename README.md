@@ -20,6 +20,37 @@ computes the same features in Zeek's script language and keeps Zeek's flows;
 its authors suggested moving the computation into a compiled plugin. This is
 that plugin.
 
+For most uses, zeek-flowmeter is the one to run. It is maintained, installs
+with `zkg`, needs no compiled code, and since 1.1.1 agrees with Flow::Meter's
+`zeek-flowmeter` profile on every value compared (below). Flow::Meter has three
+aims of its own:
+
+- **An independent implementation.** Two extractors written separately from
+  the same definitions, then compared value by value, find faults that neither
+  finds alone. Faults have turned up on both sides: in zeek-flowmeter,
+  swapped CWR and ECE counts, IPv6 extension headers counted as payload, and
+  packets timed by Zeek's network time; in Flow::Meter, ICMP between a host and
+  itself and segments with an IP length of 0, which zeek-flowmeter's
+  maintainers reported. Each is fixed.
+- **A reference for the definitions.** Where extractors differ, Flow::Meter
+  tells a definition from a fault. A definition, where either choice is
+  defensible, is a setting, with the reason for the default (see Settings); a
+  fault is fixed, and its test trace kept. The definitions and the tests also
+  list the pitfalls: packets out of time order, captures cut at a snaplen,
+  connections whose roles Zeek flips, segments with an IP length of 0, IP
+  fragments, active periods of length 0.
+- **Speed, for higher volumes.** It adds about a sixth of zeek-flowmeter's time
+  to Zeek's own (below).
+
+Native code is a risk that script code is not. A plugin runs inside Zeek on
+untrusted traffic, outside the checks of Zeek's script interpreter, so a fault
+in it can crash Zeek or worse. Flow::Meter checks each header it reads against
+the captured length, but it is an attack surface that zeek-flowmeter does not
+add. Running it in a rootless container, as in the example under Build and run
+(the capture on standard input, only the output directory mounted), limits what
+such a fault can reach. Unless the speed matters, zeek-flowmeter is the safer
+choice.
+
 ## Build and run
 
 Needs Zeek (developed against 9.0; the Dockerfile uses 9.0.2) with its development headers, CMake and a
@@ -46,15 +77,19 @@ Or as a container: the `Dockerfile` builds the plugin on the Zeek project's
 image, pinned by digest, with no other plugins or packages.
 
 ```
-podman build -t flowmeter:0.2.0 .        # or docker build
-podman run -i --rm -v "$PWD":/o:z flowmeter:0.2.0 -r - Flow::Meter < trace.pcap
+podman build -t flowmeter:0.3.0 .        # or docker build
+podman run -i --rm -v "$PWD":/o:z flowmeter:0.3.0 -r - Flow::Meter < trace.pcap
 ```
 
 ## Output
 
 `flowmeter.log`: `ts`, `uid`, and a record `fm` with the statistics (`fm.orig_pkts`,
 `fm.iat_mean`, ...). `orig` and `resp` are Zeek's connection roles, decided at
-the end of the connection, as in `conn.log`.
+the end of the connection, as in `conn.log`. Most other extractors take the
+sender of the first packet as the client instead; `fm.first_is_orig` is F where
+that sender is Zeek's responder (a connection seen from its middle, or one
+whose roles Zeek took from the ports), and there their `fwd` and `bwd` are
+`resp` and `orig` here.
 
 `flowmeter_config.log`: one row per setting that shapes the numbers, written
 at startup, so every output says how it was made.
@@ -83,9 +118,13 @@ change it only where several definitions are defensible.
   internally, written as seconds (or microseconds, see below). `duration` is
   Zeek's own, unset where `conn.log` has none; `span` is first to last packet as
   seen here, signed when timestamps are out of order.
-- **Standard deviations** are sample (n-1). The last active period is included
-  in `active_*`. A gap over `activity_timeout` (5 s) ends an active period; a
-  gap over `subflow_gap` (1 s) starts a subflow.
+- **Standard deviations** and the variance are sample (n-1).
+- **Active periods**: a gap over `activity_timeout` (5 s) ends an active period,
+  whose length is the sum of its gaps. One of length 0 (a single packet between
+  idle gaps, or a run of packets with one timestamp) is left out, as in
+  CICFlowMeter and zeek-flowmeter 1.1.1. The last active period is included in
+  `active_*`, as in zeek-flowmeter; CICFlowMeter and NTLFlowLyzer leave it out. A gap over
+  `subflow_gap` (1 s) starts a subflow.
 - **Bulk transfers** use CICFlowMeter's rule on every protocol: at least
   `bulk_min_packets` payload packets in a row from one side, each less than
   `bulk_gap` (1 s) after the last. `*_bulk_pkts` and `*_bulk_bytes` are totals,
@@ -103,16 +142,28 @@ All `&redef`, all recorded in `flowmeter_config.log`.
 | `min_header_all_protocols` | F | minimum header size over TCP only (F) or every protocol with a header (T) |
 | `min_header_zero` | F | 0-byte headers (no readable transport header) left out of the minimum (F) or counted (T) |
 | `tcp_header_from_offset` | F | TCP data offset under 5 (malformed): header 20 bytes (F) or from the offset, 0 to 16 bytes (T) |
+| `active_zero` | F | active periods of length 0 left out (F) or counted (T) |
 | `time_microseconds` | F | IAT, active, idle and bulk times in seconds (F) or microseconds (T) |
 | `bulk_per_period_avg` | F | also write `*_bulk_pkts_avg` and `*_bulk_bytes_avg` per bulk period |
 | `bulk_min_packets` | 4 | payload packets in a row for a bulk transfer |
-| `profile` | "default" | "zeek-flowmeter" sets the above to zeek-flowmeter 1.1.0's definitions |
+| `profile` | "default" | "zeek-flowmeter" sets the above to zeek-flowmeter 1.1.1's definitions; "default-0.2.0" to 0.2.0's default |
 
-The default is what each column is documented to mean (see Definitions). The
-`zeek-flowmeter` profile is for comparing the two: it sets the values to
-zeek-flowmeter 1.1.0's definitions, so that what differs in a comparison points
-at a fault in one of the two, not at a definition. Use the default for anything
-else.
+The default is what each column is documented to mean (see Definitions). Each
+setting is a definition where extractors differ, each choice defensible; the
+default takes one, and a setting the other. A profile sets them as a whole:
+
+- `zeek-flowmeter` is for comparing the two: it sets the values to
+  zeek-flowmeter 1.1.1's definitions, so that what differs in a comparison
+  points at a fault in one of the two, not at a definition.
+- `default-<version>` reproduces an earlier version's default output exactly,
+  for repeating earlier work: `default-0.2.0` sets `active_zero` and leaves
+  out the column `first_is_orig`. A version
+  that changes the default adds its profile.
+
+Use the default for anything else. A setting that follows another extractor's
+choice is added only for a definition where extractors are known to differ,
+and only with a comparison against that extractor's output; it is never the
+default. A fault of another extractor gets no setting.
 
 | Setting | `default` | `zeek-flowmeter` | Reason for the default |
 |---|---|---|---|
@@ -121,6 +172,7 @@ else.
 | `min_header_all_protocols` | F | T | the minimum tells something only where header sizes vary, in TCP; UDP and ICMP headers are always 8 bytes |
 | `min_header_zero` | F | T | a packet without a readable header has no header size, not one of 0 |
 | `tcp_header_from_offset` | F | T | a TCP header is at least 20 bytes; a smaller offset is a fault, which `*_skipped` shows, not a header size |
+| `active_zero` | F | F | CICFlowMeter's definition, which zeek-flowmeter follows; 0.2.0 counted them (T), which keeps one more active period than idle periods |
 | `bulk_min_packets` | 4 | 5 | the threshold of the bulk features' first definition (CICFlowMeter); any other is a variant |
 | `bulk_per_period_avg` | F | T | the totals and the number of periods are written always; the averages follow from them |
 
@@ -132,8 +184,9 @@ and down/up ratio follow from the columns here.
 
 ## Compared with zeek-flowmeter
 
-Flow::Meter 0.2.0 with the `zeek-flowmeter` profile was compared with
-zeek-flowmeter 1.1.0, both on Zeek 9.0.2, on two sets of captures:
+Flow::Meter 0.3.0 with the `zeek-flowmeter` profile was compared with
+zeek-flowmeter 1.1.1, both on Zeek 9.0.2, every run of a capture with the same
+seeds (`zeek --load-seeds`), so that connections match on `uid`:
 
 - a 100 MB slice of a public backbone trace: MAWI samplepoint-F, 2026-10-31
   14:00 JST, the first 10^8 bytes of the compressed file (3.76 million
@@ -143,32 +196,19 @@ zeek-flowmeter 1.1.0, both on Zeek 9.0.2, on two sets of captures:
 - the five CIC-IDS2017 captures, Monday to Friday, checked against their
   published SHA-256 sums.
 
-Over the 2,490,468 connections without truncated packets or changed roles
-(377,251 on MAWI, 322,608 to 545,707 per CIC-IDS2017 day), matched on
-addresses, ports and start time:
+On the connections without truncated packets or changed roles (377,336 on
+MAWI, 2,113,201 on the five CIC-IDS2017 days), packet, flag, length and bulk values are
+equal, and every inter-arrival, idle and active time, and `span` against
+`flow_duration`, agrees within 0.25 µs per packet, the precision of an epoch
+time held as a double, which zeek-flowmeter uses. No difference is left beyond
+that precision.
 
-- packet, flag, length and bulk values are equal on every connection (on
-  CIC-IDS2017 Thursday and Friday, port scans open connections with the same
-  ports in the same microsecond; runs with the same seeds, matched on uid,
-  show those equal too);
-- inter-arrival and idle times agree within 0.25 µs per packet on 99.9% or
-  more of the connections of every capture, the precision of an epoch time
-  held as a double, which zeek-flowmeter uses; so does `span` with its
-  `flow_duration`;
-- active times agree on 98.5% or more of every capture but CIC-IDS2017
-  Friday, where they agree on 89.5%.
-
-Beyond that precision, the timing differences found have two causes.
-zeek-flowmeter times a packet by `network_time()`, which Zeek never moves
-backwards, so a packet stamped earlier than one already seen in the capture
-(any connection) is timed later than its own timestamp; Flow::Meter uses the
-packet's own timestamp; with the profile, a packet stamped earlier than its
-connection's last one takes that one's time. And Flow::Meter counts an active period of a single packet after an
-idle gap, lasting 0, which zeek-flowmeter leaves out: Friday's port scan and
-DDoS traffic hold many connections with such a period. With zeek-flowmeter
-changed to time packets by their own timestamp, every
-inter-arrival, idle and `span` value agrees within 0.25 µs per packet, and only
-the single-packet active periods remain.
+Two earlier differences were resolved in zeek-flowmeter 1.1.1: it timed a
+packet by `network_time()`, which Zeek never moves backwards, so a packet
+stamped earlier than one already seen in the capture (any connection) was timed
+later than its own timestamp; and Flow::Meter counted active periods of length
+0, which zeek-flowmeter leaves out. Flow::Meter 0.2.0 against zeek-flowmeter
+1.1.0 shows both.
 
 Run time on the same slice (846,472 connections), all on the Zeek 9.0.2 image
 of the Dockerfile, one run at a time on one machine, median of three runs
@@ -178,9 +218,8 @@ of the Dockerfile, one run at a time on one machine, median of three runs
 |---|---|---|---|
 | Zeek alone | 34 s | | 3.6 GB |
 | Zeek with Flow::Meter | 51 s | 17 s | 4.3 GB |
-| Zeek with Flow::Meter, profile `zeek-flowmeter` | 52 s | 18 s | 4.3 GB |
-| Zeek with zeek-flowmeter 1.1.0 | 144 s | 110 s | 5.5 GB |
-| Zeek with zeek-flowmeter 047f297 and the two fixes | 231 s | 197 s | 10.2 GB |
+| Zeek with Flow::Meter, profile `zeek-flowmeter` | 54 s | 20 s | 4.3 GB |
+| Zeek with zeek-flowmeter 1.1.1 | 139 s | 106 s | 5.5 GB |
 
 ## Tests
 
@@ -190,13 +229,14 @@ packet and byte counts, start times, payload behind IPv6 extension headers,
 role flips, bad checksums, truncated packets, protocols other than TCP and
 UDP, the settings and the profile, an ECN handshake, a host's ICMP, TCP and UDP
 traffic with itself, segments with an IP length of 0, TCP data offsets under 5,
-and a bulk transfer with a packet out of time order. The traces are small synthetic
+a bulk transfer with a packet out of time order, reassembled IP fragments, and
+active periods of length 0. The traces are small synthetic
 captures with documentation addresses; the scripts that made them are next
 to them.
 
 ## Status
 
-Version 0.2.0 (`CHANGES.md`). Written with an AI coding assistant (Claude,
+Version 0.3.0 (`CHANGES.md`). Written with an AI coding assistant (Claude,
 through Claude Code), against the test traces and the comparison above. It is
 used as a reference extractor in work on auditing flow datasets (flowlint,
 paper under review, below).

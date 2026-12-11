@@ -1,6 +1,44 @@
 # Changes
 
-## 0.2.0 (2026-12-08)
+## 0.3.0 (unreleased)
+
+One column is added at the end, `first_is_orig`. Values change in `active_*`,
+for the connections with an active period of length 0.
+
+- An active period of length 0 (a single packet between idle gaps, or a run of
+  packets with one timestamp) is left out of `active_*`, as in CICFlowMeter and
+  zeek-flowmeter 1.1.1. 0.2.0 counted it. Both are defensible: counting keeps
+  one more active period than idle periods, leaving out keeps the mean to
+  periods that lasted. The default follows the other two extractors.
+- New setting `active_zero`: such periods are counted, as in 0.2.0.
+- New profile `default-0.2.0`: 0.2.0's default output, exactly (it sets
+  `active_zero`). A version that changes the default adds such a profile, so
+  earlier work can be repeated.
+- New column `first_is_orig`: whether the sender of the connection's first
+  packet is Zeek's originator. Extractors that take that sender as the client
+  have `orig` and `resp` the other way round where it is F (6.4% of MAWI's
+  connections, 0.24% and 0.39% of CIC-IDS2017 Thursday's and Friday's). Unset
+  with `default-0.2.0`.
+- The `zeek-flowmeter` profile follows zeek-flowmeter 1.1.1, which times each
+  packet by its own timestamp (#11 there) and leaves out active periods of
+  length 0.
+
+Checked on the 100 MB MAWI slice and the five CIC-IDS2017 captures (Zeek
+9.0.2, the Docker image, same seeds): `default-0.2.0` writes the same
+`flowmeter.log` as 0.2.0, byte for byte, and `conn.log` is unchanged; the
+default and the `zeek-flowmeter` profile change only `active_*` against 0.2.0,
+besides the new column. Most of the change is in `active_n`: a connection whose
+packets all came within one timestamp, most often a single packet, has no
+active period now (79% of MAWI's 846,472 connections, a slice of 9.7 s of
+backbone traffic; 5.1% of CIC-IDS2017's 2,119,182, from 1.7% on Tuesday to 11%
+on Friday). `active_min`, `active_mean` and `active_std` change where a period
+of length 0 came beside longer ones (0.08% of MAWI, 3.3% of CIC-IDS2017). With
+the profile, every value agrees with zeek-flowmeter 1.1.1's (see the README).
+On CIC-IDS2017 Wednesday the profile changes one connection more than the
+default: an active period of -1 µs from out-of-order timestamps, counted
+without `hold_time`, is 0 with it, and so left out.
+
+## 0.2.0 (2026-12-10)
 
 Columns are unchanged. Values change for the connections each fix describes.
 

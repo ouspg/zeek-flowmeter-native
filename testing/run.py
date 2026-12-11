@@ -28,7 +28,7 @@ def check(ok, msg):
         fails += 1
         print("FAIL", msg)
 
-for trace in ("flowdef.pcap", "flowdef-b.pcap", "exthdr.pcap", "other.pcap", "flip.pcap", "flip2.pcap", "trunc.pcap", "knobs.pcap", "badtcp.pcap", "frag.pcap"):
+for trace in ("flowdef.pcap", "flowdef-b.pcap", "exthdr.pcap", "other.pcap", "flip.pcap", "flip2.pcap", "trunc.pcap", "knobs.pcap", "badtcp.pcap", "frag.pcap", "active.pcap"):
     conn, fm = run(trace)
     c = {r["uid"]: r for r in conn}
     check(len(fm) == len(conn), f"{trace}: {len(fm)} flowmeter rows vs {len(conn)} conn rows")
@@ -161,6 +161,33 @@ check((bzz["fm.orig_bulk_periods"], bzz["fm.orig_bulk_pkts"]) == (1, 6) and abs(
       f"out-of-order bulk profile: {bzz['fm.orig_bulk_pkts']} pkts {bzz['fm.orig_bulk_dur']}")
 check(abs(b["fm.active_max"] - 0.06) < 1e-9 and abs(bzz["fm.active_max"] - 60000) < 1e-3,
       f"out-of-order active: {b['fm.active_max']} / {bzz['fm.active_max']}")
+
+# active.pcap: active periods of length 0 are left out (CICFlowMeter, zeek-flowmeter 1.1.1);
+# active_zero (profile default-0.2.0) counts them, as 0.2.0 did. (n, min, max, mean) in seconds.
+def act(extra=()):
+    c, f = run("active.pcap", extra=extra)
+    cm = {r["uid"]: r for r in c}
+    check(len(f) == len(c) == 4, f"active: {len(f)} rows")
+    return {cm[r["uid"]]["id.orig_h"]: r for r in f}
+want = {
+    (): {"10.9.1.1": (1, 0.5, 0.5, 0.5), "10.9.2.1": (1, 0.2, 0.2, 0.2), "10.9.3.1": (0, 0, 0, 0),
+         "10.9.4.1": (1, -0.01, -0.01, -0.01)},
+    ("FlowMeter::profile=default-0.2.0",): {"10.9.1.1": (3, 0, 0.5, 0.5 / 3), "10.9.2.1": (2, 0, 0.2, 0.1),
+         "10.9.3.1": (2, 0, 0, 0), "10.9.4.1": (2, -0.01, 0, -0.005)},
+    ("FlowMeter::active_zero=T",): {"10.9.1.1": (3, 0, 0.5, 0.5 / 3), "10.9.2.1": (2, 0, 0.2, 0.1),
+         "10.9.3.1": (2, 0, 0, 0), "10.9.4.1": (2, -0.01, 0, -0.005)},
+    # profile: microseconds, and hold_time makes 10.9.4.1's backward packet a gap of 0
+    ("FlowMeter::profile=zeek-flowmeter",): {"10.9.1.1": (1, 5e5, 5e5, 5e5), "10.9.2.1": (1, 2e5, 2e5, 2e5),
+         "10.9.3.1": (0, 0, 0, 0), "10.9.4.1": (0, 0, 0, 0)},
+}
+for extra, rows in want.items():
+    got = act(extra)
+    for h, (n, lo, hi, mean) in rows.items():
+        r = got[h]
+        g = (r["fm.active_n"], r["fm.active_min"], r["fm.active_max"], r["fm.active_mean"])
+        check(g[0] == n and all(abs(x - y) < 1e-6 * max(1, abs(y)) for x, y in zip(g[1:], (lo, hi, mean))),
+              f"active {h} {extra}: {g}, want {(n, lo, hi, mean)}")
+        check(r["fm.idle_n"] == (2 if h == "10.9.1.1" else 1), f"active {h} {extra}: idle_n {r['fm.idle_n']}")
 
 # frag.pcap: Zeek reassembles IP fragments and the tap sees whole packets, never truncated
 for prof in ((), ("FlowMeter::profile=zeek-flowmeter",)):

@@ -17,8 +17,9 @@ export {
 	## Payload packets in a row needed to count as a bulk transfer (profile zeek-flowmeter: 5).
 	const bulk_min_packets = 4 &redef;
 
-	## Knobs for definitions where extractors differ. All default to F (the plugin's
-	## documented behavior); profile "zeek-flowmeter" sets them to what that script does.
+	## Knobs for definitions where extractors differ, each a matter of choice. All default
+	## to F (the plugin's documented behavior); a profile sets them as a whole: "zeek-flowmeter"
+	## to what that script does, "default-<version>" to an earlier version's default.
 	## A packet stamped earlier than its connection's last one: its own time, a negative
 	## gap (F), or the last one's time, a gap of 0, so the connection's time never goes back (T).
 	const hold_time = F &redef;
@@ -30,13 +31,18 @@ export {
 	const min_header_zero = F &redef;
 	## TCP data offset under 5 (a malformed header): header 20 bytes (F) or from the offset (T).
 	const tcp_header_from_offset = F &redef;
+	## An active period of length 0 (a single packet between idle gaps, or a run of packets
+	## with one timestamp): left out, as CICFlowMeter and zeek-flowmeter 1.1.1 do (F), or
+	## counted, as Flow::Meter 0.2.0 did (T).
+	const active_zero = F &redef;
 	## IAT, active, idle and bulk times: seconds (F) or microseconds (T). Durations stay seconds.
 	const time_microseconds = F &redef;
 	## Also write *_bulk_pkts_avg and *_bulk_bytes_avg (per bulk period). The totals and
 	## *_bulk_periods are always written; no column changes meaning with a setting.
 	const bulk_per_period_avg = F &redef;
-	## "default" or "zeek-flowmeter" (zeek-flowmeter 1.1.0's definitions, for comparing
-	## the two; also sets bulk_min_packets to 5).
+	## "default"; "zeek-flowmeter" (zeek-flowmeter 1.1.1's definitions, for comparing the
+	## two; also sets bulk_min_packets to 5); or "default-0.2.0" (0.2.0's default, whose
+	## output it reproduces: active_zero).
 	const profile = "default" &redef;
 
 	type Settings: record {
@@ -45,6 +51,7 @@ export {
 		min_header_all_protocols: bool;
 		min_header_zero: bool;
 		tcp_header_from_offset: bool;
+		active_zero: bool;
 		time_microseconds: bool;
 		bulk_per_period_avg: bool;
 		bulk_min_packets: count;
@@ -61,7 +68,7 @@ export {
 	## Times and
 	## IATs are seconds unless time_microseconds; start is the first packet of the connection.
 	## Standard deviations are sample (n-1) as in CIC. The last active period is
-	## included in active_*. *_skipped counts packets Zeek did not analyze (bad checksum, bad header);
+	## included in active_*; one of length 0 only with active_zero. *_skipped counts packets Zeek did not analyze (bad checksum, bad header);
 	## they are still included in every other statistic, so conn.log's packet counts equal
 	## *_pkts - *_skipped. *_truncated counts packets whose captured length is shorter than the IP length (the
 	## capture's snaplen shows here); they count with their IP length. Zeek ignores truncated ICMP, so
@@ -189,16 +196,18 @@ export {
 
 event zeek_init() &priority=10
 	{
-	if ( profile != "default" && profile != "zeek-flowmeter" )
-		Reporter::error(fmt("FlowMeter::profile must be \"default\" or \"zeek-flowmeter\", not \"%s\"", profile));
+	if ( profile != "default" && profile != "zeek-flowmeter" && profile != "default-0.2.0" )
+		Reporter::error(fmt("FlowMeter::profile must be \"default\", \"zeek-flowmeter\" or \"default-0.2.0\", not \"%s\"", profile));
 	if ( bulk_min_packets < 2 )
 		Reporter::error(fmt("FlowMeter::bulk_min_packets must be at least 2, not %d; 2 is used", bulk_min_packets));
 	local z = profile == "zeek-flowmeter";
+	local d020 = profile == "default-0.2.0";
 	settings = Settings($hold_time = hold_time || z,
 	                    $icmp_header_as_payload = icmp_header_as_payload,
 	                    $min_header_all_protocols = min_header_all_protocols || z,
 	                    $min_header_zero = min_header_zero || z,
 	                    $tcp_header_from_offset = tcp_header_from_offset || z,
+	                    $active_zero = active_zero || d020,
 	                    $time_microseconds = time_microseconds || z,
 	                    $bulk_per_period_avg = bulk_per_period_avg || z,
 	                    $bulk_min_packets = z ? 5 : bulk_min_packets);
@@ -225,6 +234,7 @@ event zeek_init() &priority=-5
 		["min_header_all_protocols"] = fmt("%s", settings$min_header_all_protocols),
 		["min_header_zero"] = fmt("%s", settings$min_header_zero),
 		["tcp_header_from_offset"] = fmt("%s", settings$tcp_header_from_offset),
+		["active_zero"] = fmt("%s", settings$active_zero),
 		["time_microseconds"] = fmt("%s", settings$time_microseconds),
 		["bulk_per_period_avg"] = fmt("%s", settings$bulk_per_period_avg),
 		["tcp_inactivity_timeout_s"] = fmt("%f", interval_to_double(tcp_inactivity_timeout)),

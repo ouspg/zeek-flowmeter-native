@@ -1,7 +1,7 @@
 # Zeek with Flow::Meter and nothing else, built from this repository.
 #
-#   podman build -t flowmeter:0.2.0 .          (or docker build)
-#   podman run -i --rm -v "$PWD":/o:z flowmeter:0.2.0 -r - Flow::Meter < trace.pcap
+#   podman build -t flowmeter:0.3.0 .          (or docker build)
+#   podman run -i --rm -v "$PWD":/o:z flowmeter:0.3.0 -r - Flow::Meter < trace.pcap
 #
 # The base is the Zeek project's own image, pinned by digest, so a build names
 # exactly the Zeek it ran on. Override BASE for another release.

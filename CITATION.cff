@@ -11,7 +11,7 @@ authors:
     given-names: Pekka
     affiliation: University of Oulu
     orcid: "https://orcid.org/0000-0002-0878-3973"
-version: "0.2.0"
+version: "0.3.0"
 license: BSD-3-Clause
 repository-code: https://github.com/ouspg/zeek-flowmeter-native
 keywords:

@@ -35,7 +35,7 @@ static double bulk_gap = 1.0;          // seconds
 // Resolved knobs (script record FlowMeter::settings), loaded when the first connection starts.
 static struct {
     bool hold_time = false, icmp_header_as_payload = false, min_header_all_protocols = false;
-    bool min_header_zero = false, tcp_header_from_offset = false;
+    bool min_header_zero = false, tcp_header_from_offset = false, active_zero = false;
     bool time_microseconds = false, bulk_per_period_avg = false;
     uint64_t bulk_min_packets = 4;
     bool loaded = false;
@@ -134,7 +134,7 @@ public:
                 f.subflows++;
             // An active period's length is the sum of its gaps.
             if ( gap > activity_timeout * 1e6 ) {
-                f.active.Add(f.active_len);
+                AddActive();
                 f.idle.Add(gap);
                 f.active_start = t;
                 f.active_len = 0;
@@ -204,11 +204,20 @@ public:
         }
     }
 
+    // An active period ends. One of length 0 (a single packet between idle gaps, or a
+    // run of packets with one timestamp) counts only with active_zero, as in 0.2.0;
+    // CICFlowMeter and zeek-flowmeter 1.1.1 leave it out. Without hold_time a period
+    // can be negative (out of order timestamps); it counts, as it is not of length 0.
+    void AddActive() {
+        if ( f.active_len != 0 || cfg.active_zero )
+            f.active.Add(f.active_len);
+    }
+
     void Emit(zeek::Connection* conn) {
         if ( ! flow_done || ! stats_type || f.first < 0 )
             return;
         if ( f.active_start >= 0 )
-            f.active.Add(f.active_len);
+            AddActive();
         auto r = zeek::make_intrusive<zeek::RecordVal>(stats_type);
         int i = 0;
         const int nf = stats_type->NumFields();
@@ -380,6 +389,7 @@ void Plugin::HookSetupAnalyzerTree(zeek::Connection* conn) {
             cfg.min_header_all_protocols = get("min_header_all_protocols");
             cfg.min_header_zero = get("min_header_zero");
             cfg.tcp_header_from_offset = get("tcp_header_from_offset");
+            cfg.active_zero = get("active_zero");
             cfg.time_microseconds = get("time_microseconds");
             cfg.bulk_per_period_avg = get("bulk_per_period_avg");
             int k = rv->GetType<zeek::RecordType>()->FieldOffset("bulk_min_packets");

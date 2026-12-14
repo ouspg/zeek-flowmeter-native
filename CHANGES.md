@@ -1,6 +1,6 @@
 # Changes
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-14)
 
 One column is added at the end, `first_is_orig`. Values change in `active_*`,
 for the connections with an active period of length 0.

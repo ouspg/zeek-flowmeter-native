@@ -31,7 +31,8 @@ aims of its own:
   swapped CWR and ECE counts, IPv6 extension headers counted as payload, and
   packets timed by Zeek's network time; in Flow::Meter, ICMP between a host and
   itself and segments with an IP length of 0, which zeek-flowmeter's
-  maintainers reported. Each is fixed.
+  maintainers reported, and the same network-time fault for protocols other
+  than TCP, UDP and ICMP. Each is fixed.
 - **A reference for the definitions.** Where extractors differ, Flow::Meter
   tells a definition from a fault. A definition, where either choice is
   defensible, is a setting, with the reason for the default (see Settings); a
@@ -54,8 +55,10 @@ the safer choice.
 
 ## Build and run
 
-Needs Zeek (developed against 9.0; the Dockerfile uses 9.0.2) with its development headers, CMake and a
-C++20 compiler.
+Needs Zeek 8.1 or later with its development headers, CMake and a C++20
+compiler. Zeek 8.0 and earlier lack the packet tap the plugin uses. The tests
+pass on Zeek 8.1.0, 8.1.2, 8.2.2, 9.0.0, 9.0.1 and 9.0.2; the Dockerfile uses
+9.0.2.
 
 ```
 ./configure            # finds zeek-config on PATH; see ./configure --help
@@ -247,8 +250,10 @@ packet and byte counts, start times, payload behind IPv6 extension headers,
 role flips, bad checksums, truncated packets, protocols other than TCP and
 UDP, the settings and the profile, an ECN handshake, a host's ICMP, TCP and UDP
 traffic with itself, segments with an IP length of 0, TCP data offsets under 5,
-a bulk transfer with a packet out of time order, reassembled IP fragments, and
-active periods of length 0. The traces are small synthetic
+a bulk transfer with a packet out of time order, reassembled IP fragments,
+active periods of length 0, and packets stamped earlier than a packet of
+another connection before them, over UDP and over other protocols (over IPv4,
+IPv6 and inside IP-in-IP). The traces are small synthetic
 captures with documentation addresses; the scripts that made them are next
 to them.
 

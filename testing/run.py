@@ -44,7 +44,7 @@ def check(ok, msg):
         fails += 1
         print("FAIL", msg)
 
-for trace in ("flowdef.pcap", "flowdef-b.pcap", "exthdr.pcap", "other.pcap", "flip.pcap", "flip2.pcap", "trunc.pcap", "knobs.pcap", "badtcp.pcap", "frag.pcap", "active.pcap"):
+for trace in ("flowdef.pcap", "flowdef-b.pcap", "exthdr.pcap", "other.pcap", "flip.pcap", "flip2.pcap", "trunc.pcap", "knobs.pcap", "badtcp.pcap", "frag.pcap", "active.pcap", "interleaved.pcap"):
     conn, fm = run(trace)
     c = {r["uid"]: r for r in conn}
     check(len(fm) == len(conn), f"{trace}: {len(fm)} flowmeter rows vs {len(conn)} conn rows")
@@ -231,6 +231,37 @@ for prof in ((), ("FlowMeter::profile=zeek-flowmeter",)):
         check(got == (op, opay, rp, rpay), f"frag {h} {prof}: pkts/payload {got}")
     t = fr.get("10.8.3.1", {})
     check((t.get("fm.orig_psh"), t.get("fm.orig_header")) == (1, 60), f"frag tcp {prof}: psh/header {t.get('fm.orig_psh')}/{t.get('fm.orig_header')}")
+
+# interleaved.pcap: a packet stamped earlier than one of another connection before it is timed
+# by its own timestamp, on the tap (UDP) and in the child analyzer for unknown IP transports
+# (ESP, protocol 89 over IPv6, ESP inside IP-in-IP), alike; Zeek's network_time never goes back
+tkeys = lambda r: {k: v for k, v in r.items() if k == "fm.start" or k == "fm.span" or k == "fm.subflows"
+                   or any(s in k for s in ("iat", "active", "idle", "bulk_dur"))}
+ihosts = {"udp": ("10.20.1.1", "10.20.2.1"), "esp": ("10.20.3.1", "10.20.4.1"),
+          "p89": ("2001:db8:20::1", "2001:db8:21::1"), "ipip": ("10.20.5.1", "10.20.6.1")}
+t0 = 1776810000.0
+for extra, xw in (((), (0.25, -0.05, 0.2)), (("FlowMeter::hold_time=T",), (0.3, 0.0, 0.2))):
+    c, f = run("interleaved.pcap", extra=extra)
+    cm = {r["uid"]: r for r in c}
+    fr = {cm[r["uid"]]["id.orig_h"]: r for r in f}
+    check(len(fr) == 9, f"interleaved {extra}: {len(fr)} connections, want 9 ({sorted(fr)})")
+    for kind, (xh, yh) in ihosts.items():
+        x, y = fr.get(xh), fr.get(yh)
+        if not x or not y:
+            check(False, f"interleaved {extra} {kind}: missing row")
+            continue
+        got = (round(x["fm.iat_total"], 6), round(x["fm.iat_min"], 6), round(x["fm.iat_max"], 6))
+        check(got == xw, f"interleaved {extra} {kind} X: iat total/min/max {got}, want {xw}")
+        check(abs(x["fm.start"] - t0) < 1e-6 and abs(y["fm.start"] - (t0 + 0.1)) < 1e-6,
+              f"interleaved {extra} {kind}: start {x['fm.start'] - t0:.6f} / {y['fm.start'] - t0:.6f}, want 0 / 0.1")
+        check((x["fm.orig_pkts"], y["fm.orig_pkts"], y["fm.resp_pkts"]) == (4, 1, 1), f"interleaved {extra} {kind}: packets")
+        check(abs(y["fm.iat_total"] - 0.3) < 1e-6 and abs(y["fm.span"] - 0.3) < 1e-6,
+              f"interleaved {extra} {kind} Y: iat {y['fm.iat_total']}, span {y['fm.span']}, want 0.3")
+        if kind != "udp":
+            for k, v in tkeys(x).items():
+                check(v == tkeys(fr[ihosts["udp"][0]])[k], f"interleaved {extra} {kind} X {k}: {v} != UDP's")
+            for k, v in tkeys(y).items():
+                check(v == tkeys(fr[ihosts["udp"][1]])[k], f"interleaved {extra} {kind} Y {k}: {v} != UDP's")
 
 print("FAILED" if fails else "ok", fails)
 sys.exit(1 if fails else 0)

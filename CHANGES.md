@@ -1,5 +1,26 @@
 # Changes
 
+## Unreleased
+
+- Connections over protocols other than TCP, UDP and ICMP (ESP, GRE, SCTP,
+  OSPF, ...) time each packet by its own timestamp, as TCP, UDP and ICMP
+  always did. They took Zeek's network time, which never goes back: a packet
+  stamped earlier than a packet of any other connection before it in the
+  capture was timed at that later time, so its gaps, active periods, `span`
+  and `start` could be wrong, and `start` later than `conn.log`'s `ts`. It
+  happened regardless of `hold_time`, and since 0.2.0. Found in a review of
+  the code; zeek-flowmeter 1.1.1 already did this right.
+  On the MAWI slice, 4 of the 8 such connections change (gap statistics);
+  none of InSDN's 992 or CIC-DDoS2019's 2 (SAT-03-11 part 01); in the MAWI
+  slice with synthetic flows merged in, 95 of 708, 80 of which started
+  later than `conn.log`'s `ts`. No other connection changes, and `conn.log` is
+  identical.
+- New test trace `interleaved.pcap`: UDP, ESP over IPv4, protocol 89 over
+  IPv6 and ESP inside IP-in-IP, with the same timestamps and a packet of
+  another connection stamped later before them. 0.3.0 fails it.
+- The README names the Zeek versions: 8.1 or later (8.0 lacks the packet tap);
+  the tests pass on 8.1.0, 8.1.2, 8.2.2, 9.0.0, 9.0.1 and 9.0.2.
+
 ## 0.3.0 (2026-12-14)
 
 One column is added at the end, `first_is_orig`. Values change in `active_*`,

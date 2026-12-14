@@ -335,10 +335,15 @@ public:
 protected:
     // len is the IP payload present in the capture (Zeek passes the smaller of the payload
     // length and the bytes captured after the IP header); caplen is the whole frame's.
+    // The time is the packet's own, as on the tap: Zeek's network_time never goes back, so a
+    // packet stamped earlier than one of another connection before it would take that time.
     void DeliverPacket(int len, const u_char*, bool, uint64_t, const zeek::IP_Hdr* ip, int) override {
-        if ( ip )
-            m.Observe(std::llround(zeek::run_state::network_time * 1e6), ip,
-                      len >= 0 ? ip->HdrLen() + uint32_t(len) : UINT32_MAX);
+        if ( ! ip )
+            return;
+        const zeek::Packet* pkt = zeek::run_state::current_pkt;
+        int64_t t = pkt ? int64_t(pkt->ts.tv_sec) * 1000000 + pkt->ts.tv_usec
+                        : std::llround(zeek::run_state::network_time * 1e6);
+        m.Observe(t, ip, len >= 0 ? ip->HdrLen() + uint32_t(len) : UINT32_MAX);
     }
 
 private:

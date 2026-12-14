@@ -22,6 +22,11 @@ for the connections with an active period of length 0.
 - The `zeek-flowmeter` profile follows zeek-flowmeter 1.1.1, which times each
   packet by its own timestamp (#11 there) and leaves out active periods of
   length 0.
+- The container examples, for podman and Docker, run Zeek as your user, with
+  no network, no capabilities and a read-only image; only the output directory
+  is writable.
+- `testing/run.py` builds the image from the Dockerfile and tests it by
+  default; before, it needed a local image only the author had.
 
 Checked on the 100 MB MAWI slice and the five CIC-IDS2017 captures (Zeek
 9.0.2, the Docker image, same seeds): `default-0.2.0` writes the same

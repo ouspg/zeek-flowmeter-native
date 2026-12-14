@@ -46,10 +46,11 @@ Native code is a risk that script code is not. A plugin runs inside Zeek on
 untrusted traffic, outside the checks of Zeek's script interpreter, so a fault
 in it can crash Zeek or worse. Flow::Meter checks each header it reads against
 the captured length, but it is an attack surface that zeek-flowmeter does not
-add. Running it in a rootless container, as in the example under Build and run
-(the capture on standard input, only the output directory mounted), limits what
-such a fault can reach. Unless the speed matters, zeek-flowmeter is the safer
-choice.
+add. Running it in a container as in the example under Build and run limits
+what such a fault can reach: rootless, Zeek running as your own user, no
+network, no capabilities, a read-only image, the capture on standard input and
+only the output directory writable. Unless the speed matters, zeek-flowmeter is
+the safer choice.
 
 ## Build and run
 
@@ -78,7 +79,24 @@ image, pinned by digest, with no other plugins or packages.
 
 ```
 podman build -t flowmeter:0.3.0 .        # or docker build
-podman run -i --rm -v "$PWD":/o:z flowmeter:0.3.0 -r - Flow::Meter < trace.pcap
+podman run -i --rm --userns=keep-id --user "$(id -u):$(id -g)" \
+  --network=none --cap-drop=all --security-opt=no-new-privileges --read-only \
+  -v "$PWD":/o:z flowmeter:0.3.0 -r - Flow::Meter < trace.pcap
+```
+
+Each option takes away something Zeek does not need: `--userns=keep-id
+--user` runs it as your user rather than the image's root, `--network=none` the
+network (the capture comes on standard input), `--cap-drop=all` and
+`no-new-privileges` the capabilities, `--read-only` writes outside the output
+directory. The logs come out owned by you.
+
+With Docker, whose daemon runs as root, `--user` matters most: without it Zeek
+runs as root and the logs come out owned by root.
+
+```
+docker run -i --rm --user "$(id -u):$(id -g)" \
+  --network=none --cap-drop=all --security-opt=no-new-privileges --read-only \
+  -v "$PWD":/o flowmeter:0.3.0 -r - Flow::Meter < trace.pcap
 ```
 
 ## Output

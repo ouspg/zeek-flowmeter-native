@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Plugin tests. Usage: run.py [ZEEK_IMAGE]  (needs podman; plugin built in ./build).
+"""Plugin tests (needs podman).
+
+    run.py                        build the image from the Dockerfile and test it
+    run.py IMAGE                  test an image with Flow::Meter installed
+    run.py --build-dir IMAGE      test the plugin built in ./build, loaded into IMAGE
+                                  (Zeek of the version ./build was built against)
 
 Every trace is run through Zeek with the plugin; for each flow:
   - packets, IP bytes equal conn.log's, start equals conn.log's ts
@@ -8,15 +13,26 @@ Every trace is run through Zeek with the plugin; for each flow:
 """
 import json, os, subprocess, sys, tempfile
 
-img = sys.argv[1] if len(sys.argv) > 1 else "localhost/zeek-kit:9.0.0-ja4cpp"
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+args = sys.argv[1:]
+build_dir = "--build-dir" in args
+args = [x for x in args if x != "--build-dir"]
+if len(args) > 1 or (build_dir and not args):
+    sys.exit(__doc__)
+if args:
+    img = args[0]
+else:
+    img = "localhost/flowmeter:test"
+    print(f"building {img} from the Dockerfile", flush=True)
+    subprocess.run(["podman", "build", "-q", "-t", img, root], check=True, stdout=subprocess.DEVNULL)
+plugin = ["-e", "ZEEK_PLUGIN_PATH=/src/build"] if build_dir else []
 fails = 0
 
 def run(trace, extra=(), ignore_checksums=True):
     with tempfile.TemporaryDirectory() as d:
         os.chmod(d, 0o777)
         subprocess.run(["podman", "run", "--rm", "-v", f"{root}:/src:ro,z", "-v", f"{d}:/o:z", "-w", "/o",
-                        "-e", "ZEEK_PLUGIN_PATH=/src/build", "--entrypoint", "zeek", img, *(["-C"] if ignore_checksums else []), "-r",
+                        *plugin, "--entrypoint", "zeek", img, *(["-C"] if ignore_checksums else []), "-r",
                         f"/src/testing/traces/{trace}", "Flow::Meter", "LogAscii::use_json=T", *extra],
                        check=True, capture_output=True)
         rd = lambda n: [json.loads(l) for l in open(f"{d}/{n}.log")]

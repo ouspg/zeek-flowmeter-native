@@ -234,6 +234,11 @@ active periods of length 0. The traces are small synthetic
 captures with documentation addresses; the scripts that made them are next
 to them.
 
+`python3 testing/run.py` needs only podman: it builds the image from the
+Dockerfile and tests that. `run.py IMAGE` tests an image that already has
+Flow::Meter; `run.py --build-dir IMAGE` tests the plugin in `./build`, loaded
+into a Zeek image of the version it was built against.
+
 ## Status
 
 Version 0.3.0 (`CHANGES.md`). Written with an AI coding assistant (Claude,

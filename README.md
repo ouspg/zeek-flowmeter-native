@@ -161,7 +161,9 @@ change it only where several definitions are defensible.
   `subflow_gap` (1 s) starts a subflow.
 - **Bulk transfers** use CICFlowMeter's rule on every protocol: at least
   `bulk_min_packets` payload packets in a row from one side, each less than
-  `bulk_gap` (1 s) after the last. `*_bulk_pkts` and `*_bulk_bytes` are totals,
+  `bulk_gap` (1 s) after the last, as in zeek-flowmeter. CICFlowMeter also
+  continues a run after a gap of exactly 1 s, so the two differ only where
+  payload packets are exactly a whole second apart. `*_bulk_pkts` and `*_bulk_bytes` are totals,
   `*_bulk_periods` the number of periods; no column changes meaning with a setting.
 - **ICMP**'s 8-byte header counts as header.
 
@@ -244,6 +246,15 @@ stamped earlier than one already seen in the capture (any connection) was timed
 later than its own timestamp; and Flow::Meter counted active periods of length
 0, which zeek-flowmeter leaves out. Flow::Meter 0.2.0 against zeek-flowmeter
 1.1.0 shows both.
+
+`compare/vs-cic.sh` runs Flow::Meter and a patched CICFlowMeter (Huang et al.'s
+fork with the patches in [flowlint-repro](https://github.com/ouspg/flowlint-repro),
+`extractors/huang`) on one capture and compares them feature by feature. On the
+MAWI slice the two agree on packet counts, flags, header lengths, inter-arrival
+and idle times for over 99% of the connections they both report. The rest of
+the table mixes definition differences (CICFlowMeter's lengths and ICMP flows,
+among others) with whatever faults there are, and has not been analysed
+feature by feature yet.
 
 Run time on the same slice (846,472 connections), all on the Zeek 9.0.2 image
 of the Dockerfile, one run at a time on one machine, median of three runs

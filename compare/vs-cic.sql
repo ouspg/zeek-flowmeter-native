@@ -1,5 +1,10 @@
--- Plugin vs patched CIC on one capture. Usage (in a dir holding the Zeek logs and the CIC CSV):
---   duckdb -c ".read vs-cic.sql"  with CIC=cic.csv.gz, CONN=conn.log.gz, FM=flowmeter.log.gz
+-- Plugin vs a patched CICFlowMeter on one capture. Run in a directory holding conn.log.gz and
+-- flowmeter.log.gz (Zeek, JSON logs) and cic.csv.gz (CICFlowMeter's CSV, Timestamp as epoch
+-- microseconds):   duckdb -c ".read vs-cic.sql"
+-- The CICFlowMeter is Huang et al.'s fork (helene-huang/CICFlowMeter 59fe291) with streaming
+-- and IPv6 patches; the pinned builds, with Containerfiles, are in
+-- https://github.com/ouspg/flowlint-repro (extractors/huang; v6c is H+ in the flowlint paper,
+-- run with -Dcic.epochMicros=true). vs-cic.sh runs both extractors on a capture and then this.
 -- Rows match on bidirectional 5-tuple + start within 1 ms, one CIC row per Zeek connection
 -- (split connections are reported separately). Directions are aligned to Zeek's originator.
 create or replace macro canon(x) as lower(trim(x::varchar));
@@ -79,4 +84,4 @@ select c concept, count(*) n,
   round(avg((abs(cicv-fmv) <= 1e-6*greatest(abs(cicv),abs(fmv),1))::int),4) equal,
   round(avg((abs(cicv-fmv) <= 0.01*greatest(abs(cicv),abs(fmv),1))::int),4) within1pct,
   round(corr(cicv,fmv),4) pearson
-from concepts group by c order by equal;
+from concepts group by c order by equal, concept;

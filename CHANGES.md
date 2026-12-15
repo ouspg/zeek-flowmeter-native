@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.1 (2026-12-15)
 
 Values change only for connections over protocols other than TCP, UDP and
 ICMP, and only where the capture is out of time order across connections.

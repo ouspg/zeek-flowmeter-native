@@ -81,10 +81,10 @@ Or as a container: the `Dockerfile` builds the plugin on the Zeek project's
 image, pinned by digest, with no other plugins or packages.
 
 ```
-podman build -t flowmeter:0.3.0 .        # or docker build
+podman build -t flowmeter:0.3.1 .        # or docker build
 podman run -i --rm --userns=keep-id --user "$(id -u):$(id -g)" \
   --network=none --cap-drop=all --security-opt=no-new-privileges --read-only \
-  -v "$PWD":/o:z flowmeter:0.3.0 -r - Flow::Meter < trace.pcap
+  -v "$PWD":/o:z flowmeter:0.3.1 -r - Flow::Meter < trace.pcap
 ```
 
 Each option takes away something Zeek does not need: `--userns=keep-id
@@ -99,7 +99,7 @@ runs as root and the logs come out owned by root.
 ```
 docker run -i --rm --user "$(id -u):$(id -g)" \
   --network=none --cap-drop=all --security-opt=no-new-privileges --read-only \
-  -v "$PWD":/o flowmeter:0.3.0 -r - Flow::Meter < trace.pcap
+  -v "$PWD":/o flowmeter:0.3.1 -r - Flow::Meter < trace.pcap
 ```
 
 The same restrictions suit Zeek on any capture that is not your own, with or
@@ -281,7 +281,7 @@ fails on it.
 
 ## Status
 
-Version 0.3.0 (`CHANGES.md`). Written with an AI coding assistant (Claude,
+Version 0.3.1 (`CHANGES.md`). Written with an AI coding assistant (Claude,
 through Claude Code), against the test traces and the comparison above. It is
 used as a reference extractor in work on auditing flow datasets (flowlint,
 paper under review, below).

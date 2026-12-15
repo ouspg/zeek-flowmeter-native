@@ -1,9 +1,9 @@
 # Zeek with Flow::Meter and nothing else, built from this repository.
 #
-#   podman build -t flowmeter:0.3.0 .          (or docker build)
+#   podman build -t flowmeter:0.3.1 .          (or docker build)
 #   podman run -i --rm --userns=keep-id --user "$(id -u):$(id -g)" \
 #     --network=none --cap-drop=all --security-opt=no-new-privileges --read-only \
-#     -v "$PWD":/o:z flowmeter:0.3.0 -r - Flow::Meter < trace.pcap
+#     -v "$PWD":/o:z flowmeter:0.3.1 -r - Flow::Meter < trace.pcap
 #   (see the README: each option takes away something Zeek does not need)
 #
 # The base is the Zeek project's own image, pinned by digest, so a build names

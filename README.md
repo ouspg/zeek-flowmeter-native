@@ -102,6 +102,19 @@ docker run -i --rm --user "$(id -u):$(id -g)" \
   -v "$PWD":/o flowmeter:0.3.0 -r - Flow::Meter < trace.pcap
 ```
 
+The same restrictions suit Zeek on any capture that is not your own, with or
+without Flow::Meter: most of the code that reads the untrusted bytes is Zeek's
+own protocol parsers, and the plugin adds little to it. zeek-flowmeter, for
+example, on the Zeek project's image:
+
+```
+git clone -b v1.1.1 https://github.com/zeek-flowmeter/zeek-flowmeter
+podman run -i --rm --userns=keep-id --user "$(id -u):$(id -g)" \
+  --network=none --cap-drop=all --security-opt=no-new-privileges --read-only \
+  -v "$PWD":/o:z -v "$PWD/zeek-flowmeter":/zfm:ro,z -w /o \
+  docker.io/zeek/zeek:9.0.2 zeek -r - /zfm/scripts < trace.pcap
+```
+
 ## Output
 
 `flowmeter.log`: `ts`, `uid`, and a record `fm` with the statistics (`fm.orig_pkts`,
@@ -177,9 +190,10 @@ default takes one, and a setting the other. A profile sets them as a whole:
   zeek-flowmeter 1.1.1's definitions, so that what differs in a comparison
   points at a fault in one of the two, not at a definition.
 - `default-<version>` reproduces an earlier version's default output exactly,
-  for repeating earlier work: `default-0.2.0` sets `active_zero` and leaves
-  out the column `first_is_orig`. A version
-  that changes the default adds its profile.
+  for repeating earlier work, except where a fault was fixed since (listed in
+  `CHANGES.md`): `default-0.2.0` sets `active_zero` and leaves out the column
+  `first_is_orig`. A version that changes a definition in the default adds
+  its profile; a fixed fault gets none.
 
 Use the default for anything else. A setting that follows another extractor's
 choice is added only for a definition where extractors are known to differ,
@@ -261,6 +275,9 @@ to them.
 Dockerfile and tests that. `run.py IMAGE` tests an image that already has
 Flow::Meter; `run.py --build-dir IMAGE` tests the plugin in `./build`, loaded
 into a Zeek image of the version it was built against.
+`testing/Dockerfile.sanitizers` builds the plugin with AddressSanitizer and
+UndefinedBehaviorSanitizer; any report stops Zeek, so `run.py` on that image
+fails on it.
 
 ## Status
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Values change only for connections over protocols other than TCP, UDP and
+ICMP, and only where the capture is out of time order across connections.
+There is no profile `default-0.3.0`, since profiles keep definitions, not
+faults; `default-0.2.0` now differs from 0.2.0 in the same connections.
+
 - Connections over protocols other than TCP, UDP and ICMP (ESP, GRE, SCTP,
   OSPF, ...) time each packet by its own timestamp, as TCP, UDP and ICMP
   always did. They took Zeek's network time, which never goes back: a packet
@@ -20,6 +25,13 @@
   another connection stamped later before them. 0.3.0 fails it.
 - The README names the Zeek versions: 8.1 or later (8.0 lacks the packet tap);
   the tests pass on 8.1.0, 8.1.2, 8.2.2, 9.0.0, 9.0.1 and 9.0.2.
+- `testing/Dockerfile.sanitizers` builds the plugin with AddressSanitizer and
+  UndefinedBehaviorSanitizer. The tests, and MAWI, InSDN, CIC-DDoS2019,
+  CIC-IDS2017 Monday and two more captures in both the default and the
+  profile, run under it with no report.
+- The README's container example also shows zeek-flowmeter run the same way:
+  the restrictions suit Zeek on any untrusted capture, with or without the
+  plugin.
 
 ## 0.3.0 (2026-12-14)
 

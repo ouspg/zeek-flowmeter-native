@@ -1,0 +1,26 @@
+# Flow::Meter built with AddressSanitizer and UndefinedBehaviorSanitizer, for testing only:
+#
+#   podman build -f testing/Dockerfile.sanitizers -t flowmeter:sanitizers .
+#   python3 testing/run.py localhost/flowmeter:sanitizers
+#
+# Zeek itself is not instrumented; libasan is preloaded so the plugin's checks work in it.
+# Any report aborts the run (halt_on_error), so a test harness sees a failure.
+ARG BASE=docker.io/zeek/zeek:9.0.2@sha256:3e411089767bdcb3c5e6c07c1326d8bbad95a7a5515c7fc345ca48373ca66366
+FROM ${BASE}
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends cmake g++ make libpcap-dev libssl-dev \
+ && rm -rf /var/lib/apt/lists/*
+COPY . /src
+WORKDIR /src
+RUN rm -rf build && CXXFLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g -O1" \
+    LDFLAGS="-fsanitize=address,undefined" ./configure && make -j"$(nproc)" && make -C build install
+# Zeek's own inline headers read IP headers through 2-byte aligned pointers (after
+# Ethernet); harmless on x86 and not the plugin's code. Alignment in the plugin still aborts.
+RUN printf "alignment:/usr/local/zeek/include/zeek/*\n" > /etc/ubsan.supp && cat /etc/ubsan.supp
+RUN ldd /usr/local/zeek/lib/zeek/plugins/Flow_Meter/lib/*.so | grep -E "asan|ubsan"
+ENV LD_PRELOAD=libasan.so.8 \
+    ASAN_OPTIONS=detect_leaks=0:abort_on_error=1:halt_on_error=1 \
+    UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1:suppressions=/etc/ubsan.supp
+RUN zeek -N Flow::Meter
+WORKDIR /o
+ENTRYPOINT ["zeek"]
